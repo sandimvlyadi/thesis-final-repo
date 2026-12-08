@@ -24,6 +24,7 @@ from .metrics import (
     conformal_metrics,
     conformal_ranges,
     patient_bootstrap_ci,
+    patient_bootstrap_ci_mean,
 )
 from .report import render_report
 
@@ -94,19 +95,35 @@ def _pack(per_seed: dict[str, dict]) -> dict[str, Any]:
     return {'mean': avg_dict(list(per_seed.values())), 'per_seed': per_seed}
 
 
+def _mean_ci(boot_rows: dict[str, list[tuple]], classes: list[int], n_boot: int, log=print) -> dict | None:
+    """CI of the mean over seeds (patient-level bootstrap). None if the seeds do not share the same test joints."""
+    seeds = list(boot_rows)
+    ref = [r[:4] for r in boot_rows[seeds[0]]]
+    for s in seeds[1:]:
+        if [r[:4] for r in boot_rows[s]] != ref:
+            log(f'Warning: test joints of {s} differ from {seeds[0]}; no CI of the mean over seeds')
+            return None
+    return patient_bootstrap_ci_mean(
+        [r[2] for r in ref], [r[3] for r in ref], [[r[4] for r in boot_rows[s]] for s in seeds], classes, n_boot
+    )
+
+
 def run_evaluate(cfg: DictConfig, logits_dir: Path, run_dir: Path, log=print) -> dict[str, Any]:
     """Run stages 5-6 for all ``run.seeds``; write the outputs to ``run_dir``."""
     classes = list(cfg.data.classes)
     seeds = list(cfg.run.seeds)
     per: dict[str, dict] = {}
     sources: dict[str, dict] = {}
+    boot_rows: dict[str, list[tuple]] = {}
     for seed in seeds:
         sets = load_seed(logits_dir, seed, classes)
         res = evaluate_seed(sets['val'], sets['test'], cfg)
         sdir = run_dir / f's{seed}'
         sdir.mkdir(parents=True, exist_ok=True)
         (sdir / 'calibration.json').write_text(json.dumps(res['calibration_json'], indent=2))
-        write_predictions(sdir / 'predictions.csv', res.pop('rows'))
+        rows = res.pop('rows')
+        write_predictions(sdir / 'predictions.csv', rows)
+        boot_rows[f's{seed}'] = [(r['case'], r['joint'], r['patient'], r['true_grade'], r['pred_grade']) for r in rows]
         per[f's{seed}'] = res
         sources[f's{seed}'] = {s: {'path': sets[s].path, 'sha256': sets[s].sha256, 'n': len(sets[s])} for s in SPLITS}
         c = res['classification']
@@ -116,6 +133,7 @@ def run_evaluate(cfg: DictConfig, logits_dir: Path, run_dir: Path, log=print) ->
         )
 
     temps = {k: v['calibration_json']['T'] for k, v in per.items()}
+    mean_ci = _mean_ci(boot_rows, classes, cfg.evaluate.n_boot, log) if cfg.evaluate.n_boot > 0 else None
     results: dict[str, Any] = {
         'created': datetime.now(RUN_TZ).isoformat(timespec='seconds'),
         'seeds': seeds,
@@ -129,6 +147,7 @@ def run_evaluate(cfg: DictConfig, logits_dir: Path, run_dir: Path, log=print) ->
         },
         'conformal': _pack({k: v['conformal'] for k, v in per.items()}),
         'bootstrap_ci': {k: v['bootstrap_ci'] for k, v in per.items()} if cfg.evaluate.n_boot > 0 else None,
+        'bootstrap_ci_mean': mean_ci,
     }
     (run_dir / 'results.json').write_text(json.dumps(results, indent=2))
     (run_dir / 'report.md').write_text(render_report(results, classes))
