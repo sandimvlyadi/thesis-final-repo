@@ -12,8 +12,8 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
       - run: uvx ruff@0.17.6 check .
       - run: uvx ruff@0.17.6 format --check .
 
@@ -21,8 +21,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
       # Linux resolves torch from the CUDA 13.0 index (see pyproject.toml); the tests run on CPU and use a
       # synthetic dataset, so the RAM-H1200 data is not needed here (real-data tests are skipped).
       - run: uv sync --frozen

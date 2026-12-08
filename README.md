@@ -63,13 +63,14 @@ Supported platforms (see `[tool.uv] environments` in `pyproject.toml`): macOS on
 
 ## Data
 
-The dataset is **not** included. RAM-H1200 is distributed by its authors on Hugging Face under its own license
-(CC BY-NC-SA 4.0 at the time of writing; check the dataset page). Only the bone-erosion (BE) scoring subset is
-used.
+The dataset is **not** included. RAM-H1200 is distributed by its authors on Hugging Face under
+CC BY-NC-SA 4.0 (non-commercial, share-alike). Access is gated: accept the conditions on the
+[dataset page](https://huggingface.co/datasets/TokyoTechMagicYang/RAM-H1200-v1) first, then authenticate git with
+a Hugging Face access token. Only the bone-erosion (BE) scoring subset is used.
 
 ```bash
 git lfs install
-git clone https://huggingface.co/datasets/TokyoTechMagicYang/RAM-H1200-v1 data/RAM-H1200-v1
+git clone https://huggingface.co/datasets/TokyoTechMagicYang/RAM-H1200-v1 data/RAM-H1200-v1   # user name + token
 uv run python scripts/check_data.py           # joint, patient and class counts; patient leakage
 uv run python -m thesis_final check --stage 3 # data, splits, device, backbone contract
 ```
