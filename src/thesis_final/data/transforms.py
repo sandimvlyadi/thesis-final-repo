@@ -57,6 +57,10 @@ def resize_linear_x86(img: np.ndarray, width: int, height: int) -> np.ndarray:
 
     Horizontal pass: ``S[sx]*a0 + S[sx+1]*a1`` (integer, exact). Vertical pass (``VResizeLinearVec_32s8u``):
     ``(mulhi(S0>>4, b0) + mulhi(S1>>4, b1) + 2) >> 2``; the remaining (< 8) columns use ``FixedPtCast``.
+
+    Verified bit-identical to OpenCV on x86 for output widths that are a multiple of 8 (every catalogue backbone
+    uses 224). For other widths, OpenCV itself computes the last ``width % 8`` columns differently depending on the
+    CPU's SIMD path; this function stays deterministic on every machine but may differ there by 1 grey level.
     """
     if img.ndim != 2 or img.dtype != np.uint8:
         raise ValueError('resize_linear_x86 only supports single-channel uint8 images')

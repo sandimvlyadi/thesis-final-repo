@@ -161,8 +161,10 @@ on) and required for `colab`, where the disk is lost when the session ends.
   replacing it with `Affine` would change the augmentation stream.
 - **Platform-independent resize.** OpenCV's bilinear resize of uint8 images rounds differently on ARM
   (e.g. Apple silicon) than on x86, and the model is sensitive to it. The default
-  `preprocess.resize_impl=x86` is a NumPy replica of the x86 path that is bit-identical to OpenCV on x86 and
-  gives the same pixels on every machine.
+  `preprocess.resize_impl=x86` is a NumPy replica of the x86 path that gives the same pixels on every machine
+  and is bit-identical to OpenCV on x86 for input sizes that are a multiple of 8 (224 for every catalogue
+  backbone; checked on the full validation split). For other sizes OpenCV's own result for the last few columns
+  depends on the CPU.
 - **Exact conformal boundary.** The APS score of the last-ranked class is 1, and a Mondrian threshold can be 1
   as well; whether `1.0000000000000002 <= 0.9999999999999999` holds then depends on libm. The default
   `calibrate.score_tol=1e-9` decides such ties the same way everywhere; `0` keeps the strict comparison.

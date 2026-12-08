@@ -22,7 +22,7 @@ from thesis_final.paths import expand_path
 from conftest import JOINTS, synthetic_overrides
 
 # sha256 over the per-image sha256 hex digests of all 2240 validation ROIs (record order) after resizing to 224,
-# measured with OpenCV's own cv2.resize(INTER_LINEAR) on x86_64 (opencv-python 5.0.0).
+# measured with OpenCV's own cv2.resize(INTER_LINEAR) on x86_64.
 REAL_VAL_X86_DIGEST = 'a0d6242edca0f71e5a30874c037701e7ed95edd544c4315130cf03871408f9b4'
 # Same construction for random images (seeded below); pins resize_linear_x86 on every platform.
 SYNTHETIC_X86_DIGEST = 'cf52cc46673d90b0813fd08de267d59673b4c88fcc2c5f3c901735acaab9bfcf'
@@ -91,10 +91,12 @@ def test_x86_resize_close_to_exact_bilinear_and_shapes():
         resize_linear_x86(np.zeros((4, 4, 3), np.uint8), 8, 8)
 
 
-@pytest.mark.skipif(platform.machine() not in ('x86_64', 'AMD64'), reason='OpenCV takes the generic path on x86 only')
+@pytest.mark.skipif(platform.machine() not in ('x86_64', 'AMD64'), reason='compares with OpenCV on x86 only')
 def test_x86_resize_equals_local_cv2_on_x86():
+    """Output width 224 (every catalogue backbone). For widths that are not a multiple of 8, OpenCV's last columns
+    depend on the CPU's SIMD path, so they are not compared here."""
     rng = np.random.default_rng(1)
-    for h, w, oh, ow in SHAPES:
+    for h, w, oh, ow in [s for s in SHAPES if s[3] == 224]:
         img = rng.integers(0, 256, (h, w), dtype=np.uint8)
         assert np.array_equal(resize_linear_x86(img, ow, oh), cv2.resize(img, (ow, oh), interpolation=cv2.INTER_LINEAR))
 

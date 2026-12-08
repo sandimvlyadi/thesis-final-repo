@@ -71,7 +71,9 @@ def test_loss_formula():
     w = torch.rand(32, generator=g)
     assert torch.equal(loss_fn(logits, labels, offset, w), (per * w).sum() / w.sum())
     assert torch.equal(loss_fn(logits, labels, offset, torch.ones(32)), per.sum() / 32)
-    assert torch.equal(loss_fn(logits, labels), torch.nn.functional.cross_entropy(logits, labels))
+    # without weights: mean of the per-sample losses (not the fused 'mean' reduction, which may differ by 1 ULP)
+    plain = torch.nn.functional.cross_entropy(logits, labels, reduction='none').mean()
+    assert torch.equal(loss_fn(logits, labels), plain)
 
 
 def test_val_metrics_agree_with_evaluation_metrics():
