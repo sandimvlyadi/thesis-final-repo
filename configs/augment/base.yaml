@@ -1,0 +1,25 @@
+# Base augmentation (used by the stage-2 out-of-fold models).
+# Every constructor argument is written out explicitly; defaults are those of albumentations 2.0.8.
+name: base
+steps:
+  - name: ShiftScaleRotate
+    p: 0.5                               # default
+    params:
+      shift_limit: [-0.0625, 0.0625]
+      scale_limit: [-0.1, 0.1]
+      rotate_limit: [-10, 10]
+      interpolation: 1
+      border_mode: 0
+      shift_limit_x: null
+      shift_limit_y: null
+      rotate_method: largest_box
+      mask_interpolation: 0
+      fill: 0
+      fill_mask: 0
+  - name: RandomBrightnessContrast
+    p: 0.5
+    params:
+      brightness_limit: [-0.2, 0.2]      # default
+      contrast_limit: [-0.2, 0.2]        # default
+      brightness_by_max: true
+      ensure_safe_range: false

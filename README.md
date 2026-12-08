@@ -1,0 +1,237 @@
+# thesis-final
+
+Reproducible code for the final model of a master's thesis: **ordinal classification of the
+Sharp/van der Heijde (SvdH) bone-erosion score per joint on hand radiographs** of the
+[RAM-H1200](https://huggingface.co/datasets/TokyoTechMagicYang/RAM-H1200-v1) dataset.
+
+**ResNet-34 (ImageNet) + strong augmentation + logit adjustment (τ = 1.0) → temperature scaling →
+Mondrian conformal prediction per grade (α = 0.10)**, trained with 3 seeds (42, 1337, 2026).
+
+Every component is configurable (backbone, augmentation, calibration, optional confidence-based sample
+weighting), and the default configuration is the final model exactly.
+
+## Pipeline
+
+| # | Stage | Default | Outputs per seed (`runs/<yymmddHHMMSS>_<name>/s<seed>/`) |
+|---|---|---|---|
+| 1 | Preprocessing + augmentation | always | (in memory) |
+| 2 | *Confidence-split* sample weights (out-of-fold) | off | `confidence_split/conf_split.csv` (run root) |
+| 3 | Training | always | `model_best.pt`, `history.csv`, `train.json` |
+| 4 | Inference (raw logits) | always | `val_logits.npz`, `test_logits.npz`, `infer.json` |
+| 5 | Temperature scaling + Mondrian conformal prediction (validation only) | always | `calibration.json` |
+| 6 | Outputs + evaluation (test) | always | `predictions.csv`; run root: `results.json`, `report.md` |
+
+Each run folder also stores the resolved `config.yaml` and `env.json` (exact software and hardware). A run
+folder is never overwritten; `run.resume=<folder>` continues an interrupted run if the recipe is unchanged.
+
+## Results
+
+Default configuration, RAM-H1200 BE test split (4,272 joints), mean of 3 seeds, trained on Google Colab
+(NVIDIA L4):
+
+| Metric | Value |
+|---|---:|
+| Balanced accuracy, 4 levels (grades 3 and 5 merged) | 0.5190 |
+| Balanced accuracy, 5 grades | 0.4461 |
+| Quadratic weighted kappa | 0.5267 |
+| Macro-F1 | 0.4365 |
+| Recall of grade ≥ 2 | 0.3829 |
+| Temperature T (per seed) | 1.2 / 1.9 / 1.7 |
+| ECE, before → after temperature scaling | 0.0937 → 0.0275 |
+| NLL, before → after temperature scaling | 0.9049 → 0.8290 |
+| Conformal: marginal coverage / coverage of grade ≥ 2 | 97.07% / 99.39% |
+| Conformal: mean prediction-range size (of 5) / singleton share | 4.88 / 0.28% |
+
+The conformal numbers use the default `calibrate.score_tol=1e-9`, which makes the set boundary exact and
+identical on every machine. With `calibrate.score_tol=0` (strict comparison) the result depends on libm
+rounding; on Linux (glibc) it is 96.44% / 96.87% coverage, mean size 4.30, singleton share 5.38%
+(see [Reproducibility](#reproducibility)).
+
+Re-running the default training on the same GPU type reproduces these numbers bit for bit.
+
+## Installation
+
+Requires [uv](https://docs.astral.sh/uv/) and Python 3.13 (uv installs it if needed).
+
+```bash
+git clone https://github.com/sandimvlyadi/thesis-final-repo.git && cd thesis-final-repo
+uv sync                       # exact versions from uv.lock; torch CPU on macOS, CUDA 13.0 on Linux
+uv run pytest -q              # runs on a synthetic dataset; no download needed
+```
+
+Supported platforms (see `[tool.uv] environments` in `pyproject.toml`): macOS on Apple silicon and Linux x86_64.
+
+## Data
+
+The dataset is **not** included. RAM-H1200 is distributed by its authors on Hugging Face under its own license
+(CC BY-NC-SA 4.0 at the time of writing; check the dataset page). Only the bone-erosion (BE) scoring subset is
+used.
+
+```bash
+git lfs install
+git clone https://huggingface.co/datasets/TokyoTechMagicYang/RAM-H1200-v1 data/RAM-H1200-v1
+uv run python scripts/check_data.py           # joint, patient and class counts; patient leakage
+uv run python -m thesis_final check --stage 3 # data, splits, device, backbone contract
+```
+
+The default data location is `data/RAM-H1200-v1/SvdH_Scoring/SvdH_BE_Scoring`; set `RAM_H1200_ROOT` (or
+`profile.data_root=...`) to use another one. Expected counts (joints with both an image and a score):
+train 12,688 (154 patients), validation 2,240, test 4,272.
+
+## Usage
+
+```bash
+# Full pipeline, stages 2-6, in one run folder (default = final model, 3 seeds)
+uv run python -m thesis_final run profile=gpu
+uv run python -m thesis_final run profile=gpu run.resume=<folder>                # continue; finished parts are skipped
+uv run python -m thesis_final run profile=gpu backbone=vit_small run.name=vit    # another backbone from the catalogue
+uv run python -m thesis_final run profile=gpu confidence_split.mode=compute run.name=cs   # + stage 2 (5-fold OOF)
+
+# Smoke test on CPU (about 30 s)
+uv run python -m thesis_final run data.limit=64 train.epochs=1 train.min_steps=0 'run.seeds=[42]' \
+  train.workers=0 profile.workers=0 run.name=smoke
+```
+
+Stages can also be run separately:
+
+```bash
+uv run python -m thesis_final confidence-split profile=gpu run.name=cs-oof          # stage 2 only
+uv run python -m thesis_final train profile=gpu [--infer|--evaluate]               # stage 3 (+4 / +4-6)
+uv run python -m thesis_final infer --checkpoint-dir runs/<folder> [--evaluate]    # stage 4 (+5-6)
+uv run python -m thesis_final evaluate --logits-dir runs/<folder>                  # stages 5-6
+uv run python -m thesis_final config [key=value ...]                               # resolved configuration
+uv run python -m thesis_final env                                                  # library versions (env.json)
+```
+
+`--checkpoint-dir` and `--logits-dir` expect a run folder with `s<seed>/model_best.pt` or
+`s<seed>/{val,test}_logits.npz`.
+
+### Prediction on new images
+
+```bash
+# Joint ROIs: <folder>/<case>/<joint>.bmp|png (RAM-H1200 layout; joints R, U, IP, MCP-T, ... as in data.joints)
+uv run python -m thesis_final predict --model-run <run folder> --images <folder>
+```
+
+The model, preprocessing, temperature and conformal thresholds are taken from the model run folder (which must
+have completed stage 5). Results are written to `runs/<stamp>_predict/`:
+
+- `s<seed>/predictions.csv` per seed: grade, probabilities and conformal range. The coverage guarantee holds per seed.
+- `predictions_ensemble.csv`: mean over seeds with the union of the ranges (no coverage guarantee of its own).
+- `predict.json`: model source, T, thresholds, and missing joints.
+
+The repository does not detect or crop joints from full radiographs; it expects joint ROIs as in RAM-H1200.
+
+### Model weights
+
+Trained checkpoints are not stored in this repository. Because they are derived from RAM-H1200, any
+redistribution of weights must respect the dataset license.
+
+## Configuration
+
+| File | Content |
+|---|---|
+| `configs/final.yaml` | recipe of the final model and settings of stages 2, 4, 5 and 6 |
+| `configs/backbone/*.yaml` | backbone catalogue: `resnet34` (default), `convnext_tiny`, `vit_small` |
+| `configs/augment/*.yaml` | augmentation presets `strong` (default), `base` (stage-2 OOF models), `none`; every argument explicit |
+| `configs/profile/*.yaml` | machines: `local` (CPU), `gpu` (CUDA workstation), `colab`; `auto` picks one |
+
+Overrides: `group=name` selects a file (`backbone=vit_small`, `augment=base`, `profile=colab`) and `a.b=value`
+overrides one key. Unknown keys and invalid combinations are rejected before a run starts. A profile can only
+write `profile.*`, so it cannot change the recipe. Words such as `off/on/yes/no` must be quoted in YAML.
+
+Environment variables (see `.env.example`; load them with `uv run --env-file .env ...` or export them):
+
+| Variable | Used for | Default |
+|---|---|---|
+| `RAM_H1200_ROOT` | data root of the `local` and `gpu` profiles | `data/RAM-H1200-v1/SvdH_Scoring/SvdH_BE_Scoring` |
+| `THESIS_FINAL_REMOTE` | rclone remote folder for run sync, Colab jobs and the data bundle | `gdrive:thesis-final-repo` |
+| `RCLONE_CONF` | rclone config file (`local`/`gpu` sync, `colab_ctl.py`) | rclone's default |
+| `THESIS_FINAL_TZ` | time zone of run-folder timestamps | `Asia/Jakarta` |
+| `HF_TOKEN` | Hugging Face token, read by `huggingface_hub` when timm downloads ImageNet weights (optional) | anonymous |
+
+Syncing run folders with rclone is off by default for `local` and `gpu` (`profile.sync.enabled=true` turns it
+on) and required for `colab`, where the disk is lost when the session ends.
+
+## Reproducibility
+
+- **Pinned environment.** `uv.lock` fixes every package version; `env.json` records the actual environment
+  of each run. albumentations is pinned to 2.0.8, whose defaults (e.g. `border_mode`) the presets rely on.
+  `ShiftScaleRotate` is kept on purpose (its deprecation warning is silenced in the tests), because
+  replacing it with `Affine` would change the augmentation stream.
+- **Platform-independent resize.** OpenCV's bilinear resize of uint8 images rounds differently on ARM
+  (e.g. Apple silicon) than on x86, and the model is sensitive to it. The default
+  `preprocess.resize_impl=x86` is a NumPy replica of the x86 path that is bit-identical to OpenCV on x86 and
+  gives the same pixels on every machine.
+- **Exact conformal boundary.** The APS score of the last-ranked class is 1, and a Mondrian threshold can be 1
+  as well; whether `1.0000000000000002 <= 0.9999999999999999` holds then depends on libm. The default
+  `calibrate.score_tol=1e-9` decides such ties the same way everywhere; `0` keeps the strict comparison.
+- **Data-loader workers are part of the recipe.** Batches are distributed to workers round-robin and each
+  worker has its own augmentation stream, so `train.workers` (4) and `confidence_split.oof.workers` (2)
+  determine which augmentation each sample receives. The machine profile's `workers` only affects
+  validation/test loaders.
+- **Determinism.** Seeds are fixed, cuDNN runs in deterministic mode, and stages 5-6 are plain Python with a
+  fixed summation order. Logits computed on different hardware (CPU vs GPU, TF32) can differ slightly.
+
+## Google Colab
+
+`scripts/colab_ctl.py` drives a Colab GPU VM from a local machine through the `colab` command-line client:
+
+```bash
+uv run python scripts/colab_ctl.py up -s thesis --gpu L4        # VM + code + uv sync --frozen + data (SHA-256 checked)
+uv run python scripts/colab_ctl.py run -s thesis --job final --stop-after -- run profile=colab
+uv run python scripts/colab_ctl.py follow -s thesis --job final   # reattach to the log
+uv run python scripts/colab_ctl.py stop -s thesis                 # always release the VM (compute units)
+uv run python scripts/colab_ctl.py status -s thesis               # sessions, saved endpoint, unit usage
+uv run python scripts/colab_ctl.py keepalive -s thesis --minutes 30   # ping an idle VM (Colab ends idle sessions)
+rclone copy "$THESIS_FINAL_REMOTE/runs/<folder>" runs/<folder>  # fetch a finished run
+```
+
+It needs `RCLONE_CONF` pointing to an rclone config whose remote holds the BE data bundle, built
+deterministically with `scripts/make_data_bundle.py` (its SHA-256 is pinned in `configs/profile/colab.yaml`).
+Jobs run detached on the VM with a watchdog (`--max-hours`, default 8, exit code 124); run folders are synced
+after every seed and every OOF fold, and the job log and exit code are copied to
+`<remote>/jobs/<session>/<job>/`. If the `colab` client loses the session while the VM keeps running, `follow`
+switches to watching the remote copies and `--stop-after`/`stop` release the VM by its saved endpoint. As a last
+resort: `colab sessions`, then `colab stop -s <endpoint>`.
+
+## Tests
+
+```bash
+uv run pytest -q                    # synthetic dataset; a few minutes on a laptop CPU
+RUN_SLOW=1 uv run pytest -q         # + reproducibility with 2 data-loader workers
+uvx ruff@0.17.6 check . && uvx ruff@0.17.6 format --check .
+```
+
+The tests build a small synthetic dataset in the RAM-H1200 layout and cover configuration validation, the
+x86-exact resize (golden digests), augmentation and loader determinism, learning-rate schedules (golden
+values), bit-identical retraining, resume logic, confidence-split weights, calibration and evaluation
+(golden values), the `run` and `predict` commands, and the Colab job runner. Tests that need the real
+dataset are skipped when it is not present.
+
+## Repository layout
+
+```
+configs/                 final.yaml + backbone/, augment/, profile/
+src/thesis_final/
+  config.py              layered YAML + schema validation
+  data/                  records, x86-exact resize, augmentation, dataset and loaders   (stage 1)
+  noise/                 confidence-split weights, out-of-fold training                  (stage 2)
+  train/                 training per seed                                               (stage 3)
+  infer/                 checkpoint -> logits                                            (stage 4)
+  calibrate/             temperature scaling + Mondrian conformal prediction             (stage 5)
+  evaluate/              metrics, results.json, report.md                                (stage 6)
+  predict/               prediction on new joint images
+  cli.py                 python -m thesis_final <command>
+scripts/                 check_data.py, make_data_bundle.py, aug_digest.py, colab_ctl.py
+tests/                   pytest suite (synthetic data, golden values)
+```
+
+## Citation
+
+See [`CITATION.cff`](CITATION.cff). Please also cite the RAM-H1200 dataset as requested by its authors.
+
+## License
+
+Code: [MIT](LICENSE). The RAM-H1200 dataset and anything derived from it (including trained weights) are
+subject to the dataset's own license.

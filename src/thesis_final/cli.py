@@ -1,0 +1,238 @@
+"""Command line: ``python -m thesis_final <command> [key=value ...]``.
+
+Commands:
+  run       full pipeline: stage 2 (if confidence_split.mode != off) -> 3 -> 4 -> 5-6 in one run folder;
+            run.resume=<folder> continues a run (finished seeds, matching logits and complete OOF folds are skipped)
+  config    print the resolved configuration (YAML)
+  check     pre-run environment check (data, splits, device, backbone contract)
+  env       print the actual software/hardware environment (contents of env.json)
+  confidence-split  stage 2 only (mode compute): OOF -> confidence_split/conf_split.csv (run.resume continues)
+  train     stage 3: train each seed -> s<seed>/model_best.pt + history.csv (run.resume continues);
+            confidence_split.mode=load|compute applies the stage-2 weights first
+  infer     stage 4: checkpoints -> val/test logits -> new run folder
+  evaluate  stages 5-6 from existing val/test logits -> new run folder
+  predict   new joint images (no labels) -> grade + conformal range per seed and for the seed ensemble, using the
+            model, preprocessing and calibration of a run folder (--model-run)
+
+Examples: python -m thesis_final run profile=colab            # final model, 3 seeds
+          python -m thesis_final run profile=gpu backbone=vit_small run.name=vit
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from .config import ConfigError, compose, to_yaml
+from .env import check_environment, collect_env
+from .logits import LogitsError
+from .noise.core import ConfidenceSplitError
+from .predict.core import PredictError
+from .sync import SyncError, push_run
+from .train.core import TrainError
+
+
+def _parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(
+        prog='python -m thesis_final', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    sub = ap.add_subparsers(dest='command', required=True)
+
+    p = sub.add_parser('config', help='print the resolved configuration')
+    p.add_argument('overrides', nargs='*', help='key=value, e.g. backbone=vit_small train.lr=3e-4')
+
+    p = sub.add_parser('check', help='environment check')
+    p.add_argument('overrides', nargs='*')
+    p.add_argument('--stage', type=int, choices=range(1, 7), help='stage to be run (determines the required splits)')
+    p.add_argument('--splits', help='comma-separated required splits (overrides --stage), e.g. test')
+    p.add_argument('--no-contract', action='store_true', help='skip the backbone contract forward pass')
+
+    sub.add_parser('env', help='print the actual environment (JSON)')
+
+    p = sub.add_parser('evaluate', help='stages 5-6 (TS + conformal + evaluation) from existing logits')
+    p.add_argument('overrides', nargs='*', help='key=value, e.g. run.name=eval calibrate.alpha=0.2')
+    p.add_argument('--logits-dir', required=True, help='folder containing s<seed>/{val,test}_logits.npz')
+
+    p = sub.add_parser('infer', help='stage 4: checkpoint -> {val,test}_logits.npz per seed')
+    p.add_argument('overrides', nargs='*', help='key=value, e.g. run.name=infer profile.device=cpu')
+    p.add_argument('--checkpoint-dir', required=True, help='folder containing s<seed>/model_best.pt')
+    p.add_argument('--evaluate', action='store_true', help='continue with stages 5-6 in the same run folder')
+
+    p = sub.add_parser('confidence-split', help='stage 2 only: OOF -> conf_split.csv (mode compute)')
+    p.add_argument('overrides', nargs='*', help='key=value, e.g. profile=colab run.name=cs-oof')
+
+    p = sub.add_parser('train', help='stage 3: training per seed')
+    p.add_argument(
+        'overrides',
+        nargs='*',
+        help='key=value, e.g. profile=colab run.name=final; smoke test: data.limit=64 train.epochs=1',
+    )
+    p.add_argument(
+        '--infer', action='store_true', help='continue with stage 4 (val/test logits) in the same run folder'
+    )
+    p.add_argument('--evaluate', action='store_true', help='continue with stages 4-6 in the same run folder')
+
+    p = sub.add_parser('predict', help='new joint images -> grade + conformal range (model from a run folder)')
+    p.add_argument('overrides', nargs='*', help='only profile=..., profile.*=..., run.name=...')
+    p.add_argument(
+        '--model-run',
+        required=True,
+        help='model run folder (with config.yaml and s<seed>/calibration.json), as a path or a name under runs/',
+    )
+    p.add_argument('--images', required=True, help='folder <case>/<joint>.bmp|png (RAM-H1200 layout)')
+
+    p = sub.add_parser('run', help='full pipeline, stages 2-6 (training, logits, TS + conformal, evaluation)')
+    p.add_argument('overrides', nargs='*', help='key=value, e.g. profile=colab backbone=vit_small run.name=vit')
+    return ap
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    try:
+        if args.command == 'env':
+            print(json.dumps(collect_env(), indent=2))
+            return 0
+        if args.command == 'confidence-split':
+            args.overrides = ['confidence_split.mode=compute', *args.overrides]
+        if args.command == 'predict':
+            return _predict(args.overrides, args.model_run, Path(args.images).expanduser())
+        cfg = compose(args.overrides)
+        if args.command == 'config':
+            print(to_yaml(cfg), end='')
+            return 0
+        if args.command == 'evaluate':
+            return _evaluate(cfg, Path(args.logits_dir).expanduser())
+        if args.command == 'infer':
+            return _infer(cfg, Path(args.checkpoint_dir).expanduser(), args.evaluate)
+        if args.command == 'run':
+            return _train(cfg, then_infer=True, then_evaluate=True)
+        if args.command == 'train':
+            return _train(cfg, args.infer or args.evaluate, args.evaluate)
+        if args.command == 'confidence-split':
+            return _confidence_split(cfg)
+        splits = [s.strip() for s in args.splits.split(',') if s.strip()] if args.splits else None
+        report = check_environment(cfg, stage=args.stage, splits=splits, contract=not args.no_contract)
+        print(report.render())
+        return 0 if report.ok else 1
+    except (ConfigError, LogitsError, TrainError, SyncError, ConfidenceSplitError, PredictError) as exc:
+        print(exc, file=sys.stderr)
+        return 2
+
+
+def _infer(cfg, ckpt_dir: Path, then_evaluate: bool) -> int:
+    from .infer.core import find_checkpoint, run_infer
+    from .runs import prepare_run_dir
+
+    if not ckpt_dir.is_dir():
+        raise LogitsError(f'--checkpoint-dir {ckpt_dir} does not exist')
+    for seed in cfg.run.seeds:  # fail fast, before a run folder is created
+        find_checkpoint(ckpt_dir, seed)
+    report = check_environment(cfg, stage=4, contract=False)
+    if not report.ok:
+        print(report.render(), file=sys.stderr)
+        return 1
+    run_dir = prepare_run_dir(cfg)
+    print(f'Run folder: {run_dir}')
+    run_infer(cfg, ckpt_dir, run_dir)
+    if then_evaluate:
+        _report(cfg, run_dir, _run_evaluate(cfg, run_dir, run_dir))
+    push_run(cfg, run_dir)
+    return 0
+
+
+def _train(cfg, then_infer: bool, then_evaluate: bool) -> int:
+    from .infer.core import run_infer
+    from .runs import prepare_run_dir
+    from .train.core import run_train
+
+    splits = ['train', 'val', 'test'] if then_infer else ['train', 'val']  # test is only read in stage 4
+    report = check_environment(cfg, splits=splits, contract=False)
+    if not report.ok:
+        print(report.render(), file=sys.stderr)
+        return 1
+    run_dir = prepare_run_dir(cfg)
+    print(f'Run folder: {run_dir}')
+    info = run_train(cfg, run_dir)
+    for key, i in info.items():
+        print(f'Summary {key}: best epoch {i["best_epoch"]}, val {i["monitor"]}={i["best_val"][i["monitor"]]:.4f}')
+    if then_infer:
+        run_infer(cfg, run_dir, run_dir)
+    if then_evaluate:
+        _report(cfg, run_dir, _run_evaluate(cfg, run_dir, run_dir))
+    if then_infer:
+        push_run(cfg, run_dir)
+    return 0
+
+
+def _confidence_split(cfg) -> int:
+    from .data.dataset import load_split
+    from .noise.core import prepare_weights
+    from .runs import prepare_run_dir
+
+    if cfg.confidence_split.mode != 'compute':
+        raise ConfigError('the confidence-split command requires confidence_split.mode=compute')
+    report = check_environment(cfg, splits=['train'], contract=False)
+    if not report.ok:
+        print(report.render(), file=sys.stderr)
+        return 1
+    run_dir = prepare_run_dir(cfg)
+    print(f'Run folder: {run_dir}')
+    prepare_weights(cfg, run_dir, load_split(cfg, 'train'), after_fold=lambda: push_run(cfg, run_dir))
+    push_run(cfg, run_dir)
+    print(f'Weights: {run_dir / "confidence_split" / "conf_split.csv"}')
+    return 0
+
+
+def _predict(overrides: list[str], model_run: str, images: Path) -> int:
+    from .predict.core import check_overrides, model_config, run_predict
+    from .runs import prepare_run_dir, runs_root
+
+    check_overrides(overrides)
+    if not any(o.startswith('run.name=') for o in overrides):
+        overrides = [*overrides, 'run.name=predict']
+    cfg = compose(overrides)
+    path = Path(model_run).expanduser()
+    if not path.is_dir():
+        path = runs_root(cfg) / model_run
+    if not path.is_dir():
+        raise PredictError(f'--model-run {model_run}: folder does not exist')
+    pcfg = model_config(path.resolve(), cfg)
+    run_dir = prepare_run_dir(pcfg)
+    print(f'Run folder: {run_dir}')
+    run_predict(pcfg, path.resolve(), images.resolve(), run_dir)
+    push_run(pcfg, run_dir)
+    print(f'Predictions: {run_dir}/s<seed>/predictions.csv, {run_dir / "predictions_ensemble.csv"}')
+    return 0
+
+
+def _run_evaluate(cfg, logits_dir: Path, run_dir: Path) -> dict:
+    from .evaluate.pipeline import run_evaluate
+
+    return run_evaluate(cfg, logits_dir, run_dir)
+
+
+def _report(cfg, run_dir: Path, results: dict) -> None:
+    m, cp = results['classification']['mean'], results['conformal']['mean']
+    print(
+        f'Mean of {len(cfg.run.seeds)} seed(s): BACC4={m["bacc4"]:.4f} QWK={m["qwk"]:.4f} '
+        f'T={results["temperature"]["mean"]:.4f} coverage={cp["marginal_coverage"]:.2%} '
+        f'set size={cp["mean_set_size"]:.4f}'
+    )
+    print(f'Report: {run_dir / "report.md"}')
+
+
+def _evaluate(cfg, logits_dir: Path) -> int:
+    from .evaluate.pipeline import load_seed
+    from .runs import prepare_run_dir
+
+    if not logits_dir.is_dir():
+        raise LogitsError(f'--logits-dir {logits_dir} does not exist')
+    for seed in cfg.run.seeds:  # fail fast, before a run folder is created
+        load_seed(logits_dir, seed, list(cfg.data.classes))
+    run_dir = prepare_run_dir(cfg)
+    print(f'Run folder: {run_dir}')
+    _report(cfg, run_dir, _run_evaluate(cfg, logits_dir, run_dir))
+    push_run(cfg, run_dir)
+    return 0

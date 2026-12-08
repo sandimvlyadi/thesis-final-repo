@@ -1,0 +1,13 @@
+# ViT-S/16 (ImageNet), with layer-wise lr decay and linear warm-up.
+# Other input sizes: change input_size AND timm_kwargs.img_size (timm interpolates the position embedding).
+name: vit_small
+source: timm
+timm_name: vit_small_patch16_224
+builder: null
+pretrained: imagenet
+input_size: 224
+in_channels: 1
+normalize: none
+layer_decay: 0.75
+warmup: 0.1
+timm_kwargs: {}

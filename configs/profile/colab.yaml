@@ -1,0 +1,19 @@
+# Google Colab with a GPU (tested on NVIDIA L4).
+# The Colab disk is lost when the session ends, so syncing is REQUIRED (after every seed and every OOF fold).
+name: colab
+device: cuda
+amp: true
+workers: 4                   # validation/test loaders only; training workers = train.workers (recipe)
+data_root: /content/data/RAM-H1200/SvdH_Scoring/SvdH_BE_Scoring
+runs_root: /content/runs
+sync:
+  enabled: true
+  required: true
+  remote: ${oc.env:THESIS_FINAL_REMOTE,'gdrive:thesis-final-repo'}/runs
+  rclone_config: /content/rclone.conf   # uploaded by scripts/colab_ctl.py
+setup:
+  # BE-only bundle built deterministically by scripts/make_data_bundle.py from the Hugging Face release
+  # RAM-H1200-v1 (commit 4fd528bb); the SHA-256 is checked before extraction.
+  data_bundle: ${oc.env:THESIS_FINAL_REMOTE,'gdrive:thesis-final-repo'}/data/ram_h1200_be_bundle.tar.gz
+  data_bundle_sha256: fbf5f1c6c0afe2b138dd0bb9492a3909ae595b56bb8951e72f734976d223efbe
+  extract_to: /content/data

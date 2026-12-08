@@ -1,0 +1,12 @@
+# ConvNeXt-Tiny (ImageNet-1k).
+name: convnext_tiny
+source: timm
+timm_name: convnext_tiny.fb_in1k
+builder: null
+pretrained: imagenet
+input_size: 224
+in_channels: 1
+normalize: none
+layer_decay: 1.0
+warmup: 0.0
+timm_kwargs: {}

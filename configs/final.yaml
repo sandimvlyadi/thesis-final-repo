@@ -1,0 +1,89 @@
+# Defaults = the final model: ResNet-34 (ImageNet) + strong augmentation + logit adjustment (tau = 1.0)
+# -> temperature scaling -> Mondrian conformal prediction per grade (alpha = 0.10), 3 seeds.
+# Words such as off/on/yes/no MUST be quoted ("off"), because YAML 1.1 reads them as booleans.
+
+groups:                      # group file selection; override on the CLI, e.g. backbone=vit_small
+  backbone: resnet34         # configs/backbone/<name>.yaml
+  augment: strong            # configs/augment/<name>.yaml (training only)
+  profile: auto              # configs/profile/<name>.yaml; auto = colab, gpu (CUDA available) or local
+
+run:
+  name: null                 # null = backbone name; lowercase letters, digits, - and _
+  resume: null               # name of the run folder to continue, e.g. 261206003009_resnet34
+  seeds: [42, 1337, 2026]
+
+data:
+  annotation_file: _annotation_be_scores.json
+  splits: [train, val, test]
+  image_exts: [.bmp, .png]   # priority order
+  joints: [R, U, IP, L, MCP-T, MCP-I, MCP-M, MCP-R, MCP-S, CMC-T, PIP-I, PIP-M, PIP-R, PIP-S, S, Tm]
+  score_key_prefix: BE_
+  classes: [0, 1, 2, 3, 5]   # SvdH grade -> class index 0..4 (grade 4 does not occur)
+  expected_counts:           # joints with image + score in RAM-H1200 v1 (BE)
+    train: 12688
+    val: 2240
+    test: 4272
+  limit: 0                   # >0 = smoke-test mode: use only the first N joints of each split
+  preload: true
+
+preprocess:
+  resize_mode: stretch       # stretch (default) | pad_square (keeps the aspect ratio)
+  resize_impl: x86           # x86 = NumPy replica of OpenCV INTER_LINEAR on x86, identical on every machine
+                             # | opencv = the local cv2 build (rounds differently on ARM)
+
+confidence_split:            # stage 2 (optional)
+  mode: "off"                # "off" | load | compute
+  path: null                 # CSV case,joint,keep,score,weight (mode load)
+  md5: null                  # expected MD5 of that CSV (optional check)
+  quantile: 0.15             # self-confidence <= 15% quantile of its class -> low weight
+  low_weight: 0.25
+  oof:                       # training settings of the out-of-fold models
+    folds: 5
+    fold_seed: 42
+    augment: base
+    aug_seed_base: 42        # augmentation seed = aug_seed_base + fold
+    batch_size: 64
+    min_epochs: 30
+    min_steps: 1000          # epochs = max(min_epochs, ceil(min_steps / steps_per_epoch))
+    lr: 1.0e-4
+    weight_decay: 1.0e-3
+    eta_min: 1.0e-6
+    logit_adjust_tau: 1.0
+    workers: 2               # OOF training-loader workers are part of the recipe (no worker_init_fn)
+    use_catalog_schedule: true   # apply the catalogue layer decay / warm-up (no effect for ResNet-34)
+
+train:                       # stage 3
+  optimizer: adamw
+  lr: 1.0e-4
+  weight_decay: 1.0e-3
+  batch_size: 32
+  epochs: 50
+  min_steps: 2000            # final epochs = max(epochs, ceil(min_steps / steps_per_epoch))
+  eta_min_factor: 0.01       # CosineAnnealingLR eta_min = lr * eta_min_factor
+  warmup_start_factor: 1.0e-3
+  layer_decay: null          # null = from the backbone catalogue
+  warmup: null               # null = from the backbone catalogue
+  logit_adjust_tau: 1.0      # 0 = off
+  monitor: qwk               # qwk | bacc4 (validation, must improve strictly)
+  seed_aug: true
+  drop_last: false
+  workers: 4                 # TRAINING DataLoader workers are part of the recipe: they determine the augmentation stream
+
+infer:                       # stage 4 (fp32, no autocast)
+  batch_size: 32
+
+calibrate:                   # stage 5 (validation logits only)
+  split: alternate           # sorted validation patients: half A = [::2] (TS), half B = the rest (conformal)
+  t_grid:
+    start: 0.4
+    stop: 2.8
+    step: 0.1
+  alpha: 0.10
+  grouping: mondrian_grade   # mondrian_grade | marginal
+  score_tol: 1.0e-9          # a class enters the set if score <= q + score_tol. 1e-9 = exact boundary, identical
+                             # on every machine. 0 = strict comparison: whether a score of 1 passes a threshold
+                             # of 1 is then decided by libm rounding and differs between platforms
+
+evaluate:                    # stage 6
+  ece_bins: 15
+  n_boot: 0                  # >0 = 95% CI from a patient-level bootstrap

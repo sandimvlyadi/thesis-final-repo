@@ -1,0 +1,12 @@
+# Default backbone (final model).
+name: resnet34
+source: timm
+timm_name: resnet34
+builder: null
+pretrained: imagenet        # imagenet | none | path to a checkpoint
+input_size: 224
+in_channels: 1              # timm adapts the first conv weights to one channel
+normalize: none             # none = /255 only; imagenet = ImageNet mean/std (requires in_channels 3)
+layer_decay: 1.0
+warmup: 0.0
+timm_kwargs: {}

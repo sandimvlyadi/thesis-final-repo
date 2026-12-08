@@ -1,0 +1,17 @@
+# Local machine on CPU (e.g. a laptop): data checks, stages 4-6 and smoke tests.
+# Full training on CPU is impractical; use the gpu or colab profile.
+name: local
+device: cpu
+amp: false
+workers: 2                   # validation/test loaders only; training workers = train.workers (recipe)
+data_root: ${oc.env:RAM_H1200_ROOT,data/RAM-H1200-v1/SvdH_Scoring/SvdH_BE_Scoring}   # relative to the repo root
+runs_root: runs              # relative to the repo root
+sync:
+  enabled: false
+  required: false
+  remote: ${oc.env:THESIS_FINAL_REMOTE,'gdrive:thesis-final-repo'}/runs
+  rclone_config: ${oc.env:RCLONE_CONF,null}
+setup:
+  data_bundle: null
+  data_bundle_sha256: null
+  extract_to: null

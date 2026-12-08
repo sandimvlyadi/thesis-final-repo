@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: "thesis-final: ordinal per-joint SvdH erosion scoring on hand radiographs (RAM-H1200)"
+abstract: >-
+  Reproducible artefact of the final model of a master's thesis: ResNet-34 (ImageNet) with strong
+  augmentation and logit adjustment, followed by temperature scaling and Mondrian conformal prediction
+  per grade, for ordinal classification of Sharp/van der Heijde bone-erosion scores per joint on the
+  RAM-H1200 hand radiograph dataset.
+authors:
+  - family-names: Mulyadi
+    given-names: Sandi
+version: 1.0.0
+repository-code: "https://github.com/sandimvlyadi/thesis-final-repo"
+license: MIT
+keywords:
+  - rheumatoid arthritis
+  - hand radiograph
+  - Sharp/van der Heijde score
+  - ordinal classification
+  - temperature scaling
+  - conformal prediction

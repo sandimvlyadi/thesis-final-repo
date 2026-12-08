@@ -1,0 +1,35 @@
+# Strong augmentation (final model).
+# Every constructor argument is written out explicitly; defaults are those of albumentations 2.0.8.
+# Applied after resizing, to the uint8 array before scaling by 1/255. Training only.
+name: strong
+steps:
+  - name: ShiftScaleRotate
+    p: 0.8
+    params:
+      shift_limit: [-0.0625, 0.0625]     # default
+      scale_limit: [-0.1, 0.1]           # default
+      rotate_limit: [-15, 15]
+      interpolation: 1                   # default cv2.INTER_LINEAR
+      border_mode: 0                     # default in 2.x: cv2.BORDER_CONSTANT (1.x: reflection)
+      shift_limit_x: null                # default
+      shift_limit_y: null                # default
+      rotate_method: largest_box         # default
+      mask_interpolation: 0              # default
+      fill: 0                            # default
+      fill_mask: 0                       # default
+  - name: RandomBrightnessContrast
+    p: 0.9
+    params:
+      brightness_limit: [-0.35, 0.35]
+      contrast_limit: [-0.35, 0.35]
+      brightness_by_max: true            # default
+      ensure_safe_range: false           # default
+  - name: RandomGamma
+    p: 0.5
+    params:
+      gamma_limit: [70, 140]
+  - name: GaussianBlur
+    p: 0.3
+    params:
+      blur_limit: 0                      # default (kernel size derived from sigma)
+      sigma_limit: [0.1, 1.5]
