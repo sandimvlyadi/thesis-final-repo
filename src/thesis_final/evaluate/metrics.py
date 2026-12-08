@@ -3,7 +3,10 @@
 Plain Python with a fixed summation order (see ``calibrate.core``):
 
 - classification: BACC4 (grades 3 and 5 merged), BACC5, QWK, QWK4, MAE (class index and SvdH scale),
-  accuracy within one class, macro-F1, recall of grade >= 2, recall per grade
+  accuracy within one class, macro-F1, recall of grade >= 2, recall per grade, and the metrics of the
+  RAM-H1200 benchmark (Yang et al., arXiv:2605.05616): ACC, W1-ACC (within one point on the SvdH scale),
+  P/N-SEN and P/N-ACC (score 0 = negative, score > 0 = positive). The benchmark's QWK, BACC and MAE are
+  ``qwk``, ``bacc5`` and ``mae_svdh``.
 - calibration: top-label ECE, classwise ECE, NLL, Brier score
 - conformal: coverage, prediction-range size, singleton share and metrics on singleton joints
 - mean over seeds: ``statistics.mean``
@@ -49,7 +52,8 @@ def classification_metrics(gt_scores: list[int], pred_scores: list[int], classes
     n = len(gt_scores)
     k = len(classes)
     if n == 0:
-        return {'bacc4': 0.0, 'bacc5': 0.0, 'qwk': 0.0, 'mae': 0.0, 'acc_pm1': 0.0, 'macro_f1': 0.0, 'recall_ge2': 0.0}
+        return {'bacc4': 0.0, 'bacc5': 0.0, 'qwk': 0.0, 'mae': 0.0, 'acc_pm1': 0.0, 'macro_f1': 0.0, 'recall_ge2': 0.0,
+                'acc': 0.0, 'w1_acc': 0.0, 'pn_sen': 0.0, 'pn_acc': 0.0}  # fmt: skip
     to_idx = {s: i for i, s in enumerate(classes)}
 
     c4_tot = [0, 0, 0, 0]
@@ -59,8 +63,12 @@ def classification_metrics(gt_scores: list[int], pred_scores: list[int], classes
     abs_err = 0
     abs_svdh = 0
     pm1_hit = 0
+    w1_hit = 0
     ge2_tot = 0
     ge2_hit = 0
+    pos_tot = 0
+    pos_hit = 0
+    pn_hit = 0
     for g, p in zip(gt_scores, pred_scores):
         g4, p4 = level4(g), level4(p)
         c4_tot[g4] += 1
@@ -74,6 +82,14 @@ def classification_metrics(gt_scores: list[int], pred_scores: list[int], classes
         abs_svdh += abs(g - p)
         if diff_idx <= 1:
             pm1_hit += 1
+        if abs(g - p) <= 1:
+            w1_hit += 1
+        if (g > 0) == (p > 0):
+            pn_hit += 1
+        if g > 0:
+            pos_tot += 1
+            if p > 0:
+                pos_hit += 1
         if g >= 2:
             ge2_tot += 1
             if p >= 2:
@@ -107,6 +123,10 @@ def classification_metrics(gt_scores: list[int], pred_scores: list[int], classes
         'recall_per_grade': {str(classes[c]): (cm[c][c] / row_sums[c] if row_sums[c] > 0 else 0.0) for c in range(k)},
         'n_joints': n,
         'qwk4': _qwk(cm4, n),
+        'acc': sum(cm[i][i] for i in range(k)) / n,
+        'w1_acc': w1_hit / n,
+        'pn_sen': pos_hit / pos_tot if pos_tot > 0 else 0.0,
+        'pn_acc': pn_hit / n,
         'confusion_matrix': cm,
     }
 
@@ -244,7 +264,38 @@ def avg_dict(dlist: list[dict]) -> dict:
     return out
 
 
-BOOT_KEYS = ('bacc4', 'bacc5', 'qwk', 'macro_f1', 'mae', 'recall_ge2')
+BOOT_KEYS = (
+    'bacc4', 'bacc5', 'qwk', 'macro_f1', 'mae', 'recall_ge2',
+    'mae_svdh', 'acc', 'w1_acc', 'pn_sen', 'pn_acc',
+)  # fmt: skip
+
+
+def _bootstrap(
+    patients: list[str],
+    gt_scores: list[int],
+    preds: list[list[int]],
+    classes: list[int],
+    n_boot: int,
+    seed: int,
+    alpha: float,
+) -> dict[str, list[float]]:
+    """Patient-level (cluster) bootstrap of the mean over ``preds`` (one prediction list per model)."""
+    pats = np.asarray(patients)
+    gt = np.asarray(gt_scores, dtype=np.int64)
+    pred_arrs = [np.asarray(p, dtype=np.int64) for p in preds]
+    uniq = np.unique(pats)
+    p_to_idx = {p: np.where(pats == p)[0] for p in uniq}
+    rng = np.random.default_rng(seed)
+    samples: dict[str, list[float]] = {k: [] for k in BOOT_KEYS}
+    for _ in range(n_boot):
+        drawn = rng.choice(uniq, size=len(uniq), replace=True)
+        idx = np.concatenate([p_to_idx[p] for p in drawn])
+        g = gt[idx].tolist()
+        ms = [classification_metrics(g, pr[idx].tolist(), classes) for pr in pred_arrs]
+        for key in BOOT_KEYS:
+            samples[key].append(statistics.mean(m[key] for m in ms))
+    lo, hi = 100 * (alpha / 2), 100 * (1 - alpha / 2)
+    return {key: [float(np.nanpercentile(v, lo)), float(np.nanpercentile(v, hi))] for key, v in samples.items()}
 
 
 def patient_bootstrap_ci(
@@ -257,18 +308,22 @@ def patient_bootstrap_ci(
     alpha: float = 0.05,
 ) -> dict[str, list[float]]:
     """95% confidence intervals from a patient-level (cluster) bootstrap."""
-    pats = np.asarray(patients)
-    gt = np.asarray(gt_scores, dtype=np.int64)
-    pred = np.asarray(pred_scores, dtype=np.int64)
-    uniq = np.unique(pats)
-    p_to_idx = {p: np.where(pats == p)[0] for p in uniq}
-    rng = np.random.default_rng(seed)
-    samples: dict[str, list[float]] = {k: [] for k in BOOT_KEYS}
-    for _ in range(n_boot):
-        drawn = rng.choice(uniq, size=len(uniq), replace=True)
-        idx = np.concatenate([p_to_idx[p] for p in drawn])
-        m = classification_metrics(gt[idx].tolist(), pred[idx].tolist(), classes)
-        for key in BOOT_KEYS:
-            samples[key].append(m[key])
-    lo, hi = 100 * (alpha / 2), 100 * (1 - alpha / 2)
-    return {key: [float(np.nanpercentile(v, lo)), float(np.nanpercentile(v, hi))] for key, v in samples.items()}
+    return _bootstrap(patients, gt_scores, [pred_scores], classes, n_boot, seed, alpha)
+
+
+def patient_bootstrap_ci_mean(
+    patients: list[str],
+    gt_scores: list[int],
+    preds_per_seed: list[list[int]],
+    classes: list[int],
+    n_boot: int,
+    seed: int = 0,
+    alpha: float = 0.05,
+) -> dict[str, list[float]]:
+    """95% CI of the mean over seeds: every resample draws the same patients for all seeds.
+
+    All prediction lists must refer to the same joints in the same order as ``patients`` and ``gt_scores``.
+    """
+    if any(len(p) != len(gt_scores) for p in preds_per_seed):
+        raise ValueError('every prediction list must have one entry per joint')
+    return _bootstrap(patients, gt_scores, preds_per_seed, classes, n_boot, seed, alpha)

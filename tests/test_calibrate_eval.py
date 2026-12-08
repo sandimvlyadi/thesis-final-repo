@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -22,7 +23,13 @@ from thesis_final.calibrate.core import (
 )
 from thesis_final.cli import main as cli_main
 from thesis_final.config import ConfigError, compose
-from thesis_final.evaluate.metrics import calibration_metrics, classification_metrics
+from thesis_final.evaluate.metrics import (
+    BOOT_KEYS,
+    calibration_metrics,
+    classification_metrics,
+    patient_bootstrap_ci,
+    patient_bootstrap_ci_mean,
+)
 from thesis_final.evaluate.pipeline import run_evaluate
 from thesis_final.logits import LogitsError, load_logits, save_logits
 
@@ -89,6 +96,44 @@ def test_classification_metrics_agree_with_sklearn():
     assert m['macro_f1'] == pytest.approx(f1_score(ti, pi, average='macro'))
     assert m['mae'] == pytest.approx(np.mean(np.abs(np.array(ti) - pi)))
     assert m['mae_svdh'] == pytest.approx(np.mean(np.abs(np.array(gt) - pred)))
+    g, p = np.array(gt), np.array(pred)
+    assert m['acc'] == pytest.approx(np.mean(g == p))
+    assert m['w1_acc'] == pytest.approx(np.mean(np.abs(g - p) <= 1))
+    assert m['pn_sen'] == pytest.approx(np.mean(p[g > 0] > 0))
+    assert m['pn_acc'] == pytest.approx(np.mean((g > 0) == (p > 0)))
+
+
+def test_benchmark_metrics_reproduce_ram_h1200_table():
+    """MedMamba confusion matrix (Fig. 5 of arXiv:2605.05616) -> the values of its Tables 4 and 11."""
+    cm = [[2746, 306, 53, 8, 5], [491, 182, 38, 1, 5], [211, 93, 39, 4, 4], [3, 11, 7, 1, 3], [3, 9, 12, 9, 28]]
+    gt = [CLASSES[i] for i, row in enumerate(cm) for j, c in enumerate(row) for _ in range(c)]
+    pred = [CLASSES[j] for i, row in enumerate(cm) for j, c in enumerate(row) for _ in range(c)]
+    m = classification_metrics(gt, pred, CLASSES)
+    assert len(gt) == 4272
+    assert round(m['qwk'], 4) == 0.4521  # Table 11 (Table 4: 0.4522)
+    assert round(m['mae_svdh'], 4) == 0.3961
+    assert round(100 * m['acc'], 2) == 70.13
+    assert round(100 * m['w1_acc'], 2) == 92.11
+    assert round(100 * m['pn_acc'], 2) == 74.72
+    # BACC 34.91 and P/N-SEN 38.73 in Table 4; the confusion matrix gives 34.89 and 38.65
+    assert 100 * m['bacc5'] == pytest.approx(34.91, abs=0.05)
+    assert 100 * m['pn_sen'] == pytest.approx(38.73, abs=0.1)
+
+
+def test_bootstrap_ci_of_mean_over_seeds():
+    rng = np.random.default_rng(1)
+    pats = [f'P{i // 16}' for i in range(320)]
+    gt = rng.choice(CLASSES, 320, p=[0.6, 0.2, 0.1, 0.05, 0.05]).tolist()
+    preds = [[g if rng.random() < 0.6 else int(rng.choice(CLASSES)) for g in gt] for _ in range(3)]
+    one = patient_bootstrap_ci(pats, gt, preds[0], CLASSES, 50)
+    same = patient_bootstrap_ci_mean(pats, gt, [preds[0]], CLASSES, 50)
+    assert one == same  # a single seed: the CI of the mean is the per-seed CI
+    ci = patient_bootstrap_ci_mean(pats, gt, preds, CLASSES, 50)
+    assert set(ci) == set(BOOT_KEYS)
+    mean_qwk = np.mean([classification_metrics(gt, p, CLASSES)['qwk'] for p in preds])
+    assert ci['qwk'][0] < mean_qwk < ci['qwk'][1]
+    with pytest.raises(ValueError):
+        patient_bootstrap_ci_mean(pats, gt, [preds[0][:-1]], CLASSES, 5)
 
 
 def test_calibration_metrics_perfect_onehot():
@@ -178,8 +223,21 @@ def test_run_evaluate_outputs(fake_logits: Path, tmp_path: Path):
     header = (out / 's42' / 'predictions.csv').read_text().splitlines()[0].split(',')
     assert header == ['case', 'patient', 'joint', 'pred_grade', 'p_0', 'p_1', 'p_2', 'p_3', 'p_5',
                       'set_lo', 'set_hi', 'set_size', 'true_grade']  # fmt: skip
-    assert set(res['bootstrap_ci']['s42']) == {'bacc4', 'bacc5', 'qwk', 'macro_f1', 'mae', 'recall_ge2'}
-    assert (out / 'report.md').read_text().startswith('# Evaluation results')
+    assert set(res['bootstrap_ci']['s42']) == set(BOOT_KEYS)
+    assert res['bootstrap_ci_mean'] is None  # the fake seeds have different test joints
+    report = (out / 'report.md').read_text()
+    assert report.startswith('# Evaluation results')
+    assert '## RAM-H1200 benchmark protocol' in report and '| mean, 95% CI |' not in report
+
+
+def test_run_evaluate_ci_of_mean_over_seeds(fake_logits: Path, tmp_path: Path):
+    shutil.copy(fake_logits / 's42' / 'test_logits.npz', fake_logits / 's1337' / 'test_logits.npz')
+    cfg = compose(['profile=local', 'run.seeds=[42,1337]', 'evaluate.n_boot=20'])
+    out = tmp_path / 'run'
+    out.mkdir()
+    res = run_evaluate(cfg, fake_logits, out, log=lambda *_: None)
+    assert set(res['bootstrap_ci_mean']) == set(BOOT_KEYS)
+    assert '| mean, 95% CI |' in (out / 'report.md').read_text()
 
 
 def test_cli_evaluate_creates_run_dir(fake_logits: Path, tmp_path: Path, capsys):
