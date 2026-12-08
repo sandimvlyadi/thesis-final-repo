@@ -49,6 +49,80 @@ rounding; on Linux (glibc) it is 96.44% / 96.87% coverage, mean size 4.30, singl
 
 Re-running the default training on the same GPU type reproduces these numbers bit for bit.
 
+## Workflow from start to finish
+
+Steps 1–3 are the same everywhere. Then train either on your own machine (A) or on Google Colab (B). Each
+command is explained in more detail in the sections below.
+
+**1. Install** ([Installation](#installation))
+
+```bash
+git clone https://github.com/sandimvlyadi/thesis-final-repo.git && cd thesis-final-repo
+uv sync
+uv run pytest -q                        # synthetic data; checks the installation
+```
+
+**2. Get the data** ([Data](#data)): accept the dataset conditions on Hugging Face, then
+
+```bash
+git lfs install
+git clone https://huggingface.co/datasets/TokyoTechMagicYang/RAM-H1200-v1 data/RAM-H1200-v1
+# data elsewhere? set RAM_H1200_ROOT=/path/to/SvdH_Scoring/SvdH_BE_Scoring (see .env.example)
+```
+
+**3. Check the data and the machine**
+
+```bash
+uv run python scripts/check_data.py profile=gpu                   # counts, classes, patient leakage
+uv run python -m thesis_final check --stage 3 profile=gpu         # data, device, backbone contract
+```
+
+Use `profile=local` on a machine without a CUDA GPU.
+
+**A. Train and evaluate on your own machine**
+
+```bash
+uv run python -m thesis_final run profile=gpu run.name=final      # stages 2-6, 3 seeds
+uv run python -m thesis_final run profile=gpu run.resume=<folder> # only if it was interrupted
+```
+
+Results are written to `runs/<yymmddHHMMSS>_final/`: `report.md` (readable summary), `results.json` (all
+metrics), and per seed the checkpoint, logits, calibration and `predictions.csv`. No data bundle is needed for
+this path.
+
+**B. Train and evaluate on Google Colab** ([Google Colab](#google-colab)). Requires the `colab` CLI (logged in)
+and an rclone remote, here `gdrive:`, that the VM can also use.
+
+```bash
+# B1. Settings: put them in .env (see .env.example), then load them into the shell
+#     RCLONE_CONF=/path/to/rclone.conf
+#     THESIS_FINAL_REMOTE=gdrive:thesis-final-repo
+set -a && source .env && set +a
+
+# B2. Once per remote: build the BE data bundle and upload it (skip if it is already there)
+uv run python scripts/make_data_bundle.py --src data/RAM-H1200-v1 --out dist
+rclone --config "$RCLONE_CONF" copy dist "$THESIS_FINAL_REMOTE/data/"
+#     The printed SHA-256 must equal profile.setup.data_bundle_sha256 in configs/profile/colab.yaml;
+#     if your copy of the dataset differs, update that value.
+
+# B3. Start a GPU VM, run the pipeline, release the VM
+uv run python scripts/colab_ctl.py up -s thesis --gpu L4
+uv run python scripts/colab_ctl.py run -s thesis --job final --stop-after -- run profile=colab run.name=final
+uv run python scripts/colab_ctl.py status -s thesis          # check that the VM was released
+
+# B4. Fetch the results
+rclone --config "$RCLONE_CONF" copy "$THESIS_FINAL_REMOTE/runs/<folder>" runs/<folder>
+```
+
+The bundle only has to be built on a machine that has the dataset, and only once for each remote. A machine
+that drives Colab with an existing bundle does not need the dataset itself.
+
+**4. Predict on new joint images (optional)** ([Prediction](#prediction-on-new-images))
+
+```bash
+uv run python -m thesis_final predict --model-run runs/<folder> --images <folder with joint ROIs>
+```
+
 ## Installation
 
 Requires [uv](https://docs.astral.sh/uv/) and Python 3.13 (uv installs it if needed).
