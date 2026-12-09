@@ -5,7 +5,8 @@ Sharp/van der Heijde (SvdH) bone-erosion score per joint on hand radiographs** o
 [RAM-H1200](https://huggingface.co/datasets/TokyoTechMagicYang/RAM-H1200-v1) dataset.
 
 **ResNet-34 (ImageNet) + strong augmentation + logit adjustment (τ = 1.0) → temperature scaling →
-Mondrian conformal prediction per grade (α = 0.10)**, trained with 3 seeds (42, 1337, 2026).
+grouped Mondrian conformal prediction (α = 0.10, severity groups {0}, {1}, {2, 3, 5})**, trained with 3 seeds
+(42, 1337, 2026).
 
 Every component is configurable (backbone, augmentation, calibration, optional confidence-based sample
 weighting), and the default configuration is the final model exactly.
@@ -18,7 +19,7 @@ weighting), and the default configuration is the final model exactly.
 | 2 | *Confidence-split* sample weights (out-of-fold) | off | `confidence_split/conf_split.csv` (run root) |
 | 3 | Training | always | `model_best.pt`, `history.csv`, `train.json` |
 | 4 | Inference (raw logits) | always | `val_logits.npz`, `test_logits.npz`, `infer.json` |
-| 5 | Temperature scaling + Mondrian conformal prediction (validation only) | always | `calibration.json` |
+| 5 | Temperature scaling + grouped Mondrian conformal prediction (validation only) | always | `calibration.json` |
 | 6 | Outputs + evaluation (test) | always | `predictions.csv`; run root: `results.json`, `report.md` |
 
 Each run folder also stores the resolved `config.yaml` and `env.json` (exact software and hardware). A run
@@ -39,12 +40,38 @@ Default configuration, RAM-H1200 BE test split (4,272 joints), mean of 3 seeds, 
 | Temperature T (per seed) | 1.2 / 1.9 / 1.7 |
 | ECE, before → after temperature scaling | 0.0937 → 0.0275 |
 | NLL, before → after temperature scaling | 0.9049 → 0.8290 |
-| Conformal: marginal coverage / coverage of grade ≥ 2 | 97.07% / 99.39% |
-| Conformal: mean prediction-range size (of 5) / singleton share | 4.88 / 0.28% |
+| Conformal: marginal coverage / coverage of grade ≥ 2 | 95.43% / 93.67% |
+| Conformal: mean prediction-range size (of 5) / singleton share | 3.12 / 15.68% |
 
-The conformal numbers use the default `calibrate.score_tol=1e-9`, which makes the set boundary exact and
-identical on every machine. With `calibrate.score_tol=0` (strict comparison) the result depends on libm
-rounding; on Linux (glibc) it is 96.44% / 96.87% coverage, mean size 4.30, singleton share 5.38%
+### Conformal prediction
+
+Each joint gets a range of grades that contains the true grade with probability ≥ 90%. Thresholds come from the
+calibration half of the validation split only, with patient-level halves. The score is APS (Romano et al., 2020),
+turned into a contiguous range because the grades are ordinal (Lu et al., 2022).
+
+The default `calibrate.grouping=dgcp` follows Dynamically Grouped Conformal Prediction (Papaioannou et al., TMLR
+2026, Algorithm 1):
+
+- A grade with at least `calibrate.min_class_n` (100) calibration joints keeps its own threshold.
+- A rarer grade uses the pooled threshold of its severity group in `calibrate.groups`.
+- The groups follow the SvdH erosion definition: 0 = no erosion, 1 = discrete erosion, and 2 to 5 graded by
+  the joint surface area affected, up to complete collapse (van der Heijde, J Rheumatol 1999, as summarised by
+  Boini & Guillemin, Ann Rheum Dis 2001).
+- A group with fewer than 1/α − 1 = 9 joints has no finite threshold (Ding et al., NeurIPS 2023). Its grades
+  are then always in the range.
+
+**Why the grades are grouped.** One threshold per grade (`calibrate.grouping=mondrian_grade`) puts grade 5
+(20 calibration joints) at a threshold of 1 in every seed, so 91% of the test ranges cover all five grades. That
+result was seen first. The grouping and `min_class_n` were then chosen post hoc, with reasons that use
+validation data only:
+
+- the grade-5 threshold of 1 is visible in `calibration.json`;
+- a per-grade coverage with 20 joints has a standard deviation of 0.063;
+- repeated patient-level splits of the validation set give the same ranges for every `min_class_n` ≥ 30.
+
+The coverage guarantee holds per group, not per grade. On the test split, grade 5 alone is covered at 82–84% (mean of 3 seeds).
+
+With the default grouping no threshold equals 1, so the result does not depend on `calibrate.score_tol`
 (see [Reproducibility](#reproducibility)).
 
 Re-running the default training on the same GPU type reproduces these numbers bit for bit.
@@ -240,8 +267,8 @@ on) and required for `colab`, where the disk is lost when the session ends.
   and is bit-identical to OpenCV on x86 for input sizes that are a multiple of 8 (224 for every catalogue
   backbone; checked on the full validation split). For other sizes OpenCV's own result for the last few columns
   depends on the CPU.
-- **Exact conformal boundary.** The APS score of the last-ranked class is 1, and a Mondrian threshold can be 1
-  as well; whether `1.0000000000000002 <= 0.9999999999999999` holds then depends on libm. The default
+- **Exact conformal boundary.** The APS score of the last-ranked class is 1, and a threshold can be 1 as well
+  (e.g. with `calibrate.grouping=mondrian_grade`); whether `1.0000000000000002 <= 0.9999999999999999` holds then depends on libm. The default
   `calibrate.score_tol=1e-9` decides such ties the same way everywhere; `0` keeps the strict comparison.
 - **Data-loader workers are part of the recipe.** Batches are distributed to workers round-robin and each
   worker has its own augmentation stream, so `train.workers` (4) and `confidence_split.oof.workers` (2)
@@ -296,7 +323,7 @@ src/thesis_final/
   noise/                 confidence-split weights, out-of-fold training                  (stage 2)
   train/                 training per seed                                               (stage 3)
   infer/                 checkpoint -> logits                                            (stage 4)
-  calibrate/             temperature scaling + Mondrian conformal prediction             (stage 5)
+  calibrate/             temperature scaling + grouped conformal prediction              (stage 5)
   evaluate/              metrics, results.json, report.md                                (stage 6)
   predict/               prediction on new joint images
   cli.py                 python -m thesis_final <command>

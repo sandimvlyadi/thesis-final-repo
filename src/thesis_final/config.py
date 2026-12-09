@@ -129,7 +129,9 @@ class CalibrateCfg:
     split: str = 'alternate'
     t_grid: TGridCfg = field(default_factory=TGridCfg)
     alpha: float = 0.10
-    grouping: str = 'mondrian_grade'
+    grouping: str = 'dgcp'
+    groups: list[list[int]] = field(default_factory=lambda: [[0], [1], [2, 3, 5]])  # SvdH grades, by severity
+    min_class_n: int = 100
     score_tol: float = 1e-9
 
 
@@ -465,7 +467,16 @@ def validate(cfg: DictConfig, check_cs_path: bool = True) -> None:
     # calibrate
     c = cfg.calibrate
     _one_of(e, 'calibrate.split', c.split, ('alternate',))
-    _one_of(e, 'calibrate.grouping', c.grouping, ('mondrian_grade', 'marginal'))
+    _one_of(e, 'calibrate.grouping', c.grouping, ('dgcp', 'mondrian_grade', 'marginal'))
+    if c.grouping == 'dgcp':
+        flat = [g for grp in c.groups for g in grp]
+        if sorted(flat) != sorted(cfg.data.classes) or len(flat) != len(set(flat)) or any(not grp for grp in c.groups):
+            e.append(
+                f'calibrate.groups must split data.classes {list(cfg.data.classes)} into non-empty disjoint '
+                f'groups: {[list(g) for g in c.groups]}'
+            )
+        if c.min_class_n < 1:
+            e.append('calibrate.min_class_n must be >= 1')
     if not 0.0 < c.alpha < 1.0:
         e.append('calibrate.alpha must be in (0, 1)')
     if not (0 < c.t_grid.start <= c.t_grid.stop and c.t_grid.step > 0):

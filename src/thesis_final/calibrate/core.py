@@ -1,4 +1,4 @@
-"""Stage 5: temperature scaling + conformal prediction. Uses VALIDATION logits only.
+"""Stage 5: temperature scaling + grouped (DGCP) Mondrian conformal prediction. Uses VALIDATION logits only.
 
 Plain Python with a fixed summation order, so that the numbers do not depend on BLAS or vectorisation and
 are reproducible bit for bit on a given platform.
@@ -89,24 +89,63 @@ def aps_scores(p: list[float]) -> list[float]:
 
 
 def q_emp(vals: list[float], alpha: float) -> float:
-    """The ceil((n+1)(1-alpha))-th smallest value (index clamped to [0, n-1]); empty -> 1.0."""
-    if not vals:
-        return 1.0
-    sv = sorted(vals)
-    n = len(sv)
-    idx = min(n - 1, max(0, math.ceil((n + 1) * (1.0 - alpha)) - 1))
-    return sv[idx]
+    """The ceil((n+1)(1-alpha))-th smallest value, or ``inf`` when that rank exceeds n.
+
+    With fewer than ``1/alpha - 1`` values (9 at alpha = 0.10) no finite threshold has the 1 - alpha coverage
+    guarantee, so the class always enters the set (Ding et al., NeurIPS 2023, Sec. 1.2). An empty list gives
+    ``inf`` as well.
+    """
+    n = len(vals)
+    k = math.ceil((n + 1) * (1.0 - alpha))
+    if k > n:
+        return math.inf
+    return sorted(vals)[k - 1]
 
 
-def thresholds(cal_probs: list[list[float]], cal_labels: list[int], alpha: float, grouping: str) -> list[float]:
-    """Per-class thresholds: ``mondrian_grade`` = one per true grade; ``marginal`` = one global threshold."""
+def class_sources(cal_labels: list[int], k: int, grouping: str, min_class_n: int = 0) -> list[str]:
+    """Which calibration scores set each class's threshold: ``class``, ``group`` or ``all``."""
+    if grouping == 'marginal':
+        return ['all'] * k
+    if grouping == 'mondrian_grade':
+        return ['class'] * k
+    if grouping == 'dgcp':
+        n = [cal_labels.count(c) for c in range(k)]
+        return ['class' if n[c] >= min_class_n else 'group' for c in range(k)]
+    raise ValueError(f'unknown calibrate.grouping={grouping!r}')
+
+
+def thresholds(
+    cal_probs: list[list[float]],
+    cal_labels: list[int],
+    alpha: float,
+    grouping: str,
+    groups: list[list[int]] | None = None,
+    min_class_n: int = 0,
+) -> list[float]:
+    """Per-class APS thresholds.
+
+    - ``marginal``: one threshold from all calibration scores.
+    - ``mondrian_grade``: one threshold per true grade.
+    - ``dgcp``: Dynamically Grouped Conformal Prediction (Papaioannou et al., TMLR 2026, Algorithm 1). A class with
+      at least ``min_class_n`` calibration joints keeps its own threshold. A rarer class takes the threshold of
+      the pooled scores of its group in ``groups`` (class indices, fixed a priori by severity).
+    """
     k = len(cal_probs[0])
     cal_true = [aps_scores(p)[y] for p, y in zip(cal_probs, cal_labels)]
-    if grouping == 'marginal':
-        return [q_emp(cal_true, alpha)] * k
-    if grouping == 'mondrian_grade':
-        return [q_emp([s for s, y in zip(cal_true, cal_labels) if y == c], alpha) for c in range(k)]
-    raise ValueError(f'unknown calibrate.grouping={grouping!r}')
+    src = class_sources(cal_labels, k, grouping, min_class_n)
+    group_of = {c: g for g in (groups or []) for c in g}
+    if 'group' in src and any(c not in group_of for c in range(k)):
+        raise ValueError('calibrate.groups must assign every class to a group')
+    out = []
+    for c in range(k):
+        if src[c] == 'all':
+            members = set(range(k))
+        elif src[c] == 'class':
+            members = {c}
+        else:
+            members = set(group_of[c])
+        out.append(q_emp([s for s, y in zip(cal_true, cal_labels) if y in members], alpha))
+    return out
 
 
 def prediction_range(p: list[float], th: list[float], tol: float = 0.0) -> tuple[int, int]:
@@ -126,19 +165,33 @@ def prediction_range(p: list[float], th: list[float], tol: float = 0.0) -> tuple
 # ------------------------------------------------------------------ stage 5
 
 
-def calibrate(val: LogitSet, ccfg: DictConfig) -> dict[str, Any]:
+def group_indices(groups_svdh: list[list[int]], classes: list[int]) -> list[list[int]]:
+    """``calibrate.groups`` (SvdH grades) -> class indices."""
+    to_idx = {g: i for i, g in enumerate(classes)}
+    return [[to_idx[g] for g in grp] for grp in groups_svdh]
+
+
+def calibrate(
+    val: LogitSet, ccfg: DictConfig, classes: list[int] | tuple[int, ...] = (0, 1, 2, 3, 5)
+) -> dict[str, Any]:
     """Contents of ``calibration.json`` for one seed. Only validation logits are accepted."""
     tune_idx, cal_idx, tune_p, cal_p = split_val(val, ccfg.split)
     tune, cal = val.subset(tune_idx), val.subset(cal_idx)
     grid = t_grid(ccfg.t_grid.start, ccfg.t_grid.stop, ccfg.t_grid.step)
     t, nll = fit_temperature(tune.logits, tune.labels, grid)
-    th = thresholds(temp_probs(cal.logits, t), cal.labels, ccfg.alpha, ccfg.grouping)
+    groups = group_indices([list(g) for g in ccfg.groups], list(classes))
+    th = thresholds(temp_probs(cal.logits, t), cal.labels, ccfg.alpha, ccfg.grouping, groups, ccfg.min_class_n)
+    k = len(classes)
     return {
         'T': t,
         'tune_nll': nll,
         't_grid': grid,
         'alpha': ccfg.alpha,
         'grouping': ccfg.grouping,
+        'groups': [list(g) for g in ccfg.groups],
+        'min_class_n': ccfg.min_class_n,
+        'n_cal_grade': [cal.labels.count(c) for c in range(k)],
+        'q_source': class_sources(cal.labels, k, ccfg.grouping, ccfg.min_class_n),
         'q_grade': th,
         'score_tol': ccfg.score_tol,
         'split': ccfg.split,

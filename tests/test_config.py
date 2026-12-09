@@ -24,7 +24,7 @@ def test_default_is_final_model(cfg):
     assert (t.lr, t.weight_decay, t.batch_size, t.epochs, t.min_steps) == (1e-4, 1e-3, 32, 50, 2000)
     assert (t.logit_adjust_tau, t.monitor, t.seed_aug, t.workers) == (1.0, 'qwk', True, 4)
     assert (t.layer_decay, t.warmup) == (1.0, 0.0)
-    assert cfg.calibrate.alpha == 0.10 and cfg.calibrate.grouping == 'mondrian_grade'
+    assert cfg.calibrate.alpha == 0.10 and cfg.calibrate.grouping == 'dgcp'
     assert cfg.calibrate.score_tol == 1e-9
     assert cfg.evaluate.ece_bins == 15 and cfg.evaluate.n_boot == 0
     assert cfg.run.name == 'resnet34'
