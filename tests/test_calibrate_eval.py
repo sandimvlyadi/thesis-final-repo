@@ -1,4 +1,4 @@
-"""Stages 5-6: temperature scaling, Mondrian conformal prediction and evaluation (unit tests + golden values)."""
+"""Stages 5-6: temperature scaling, grouped conformal prediction and evaluation (unit tests + golden values)."""
 
 from __future__ import annotations
 
@@ -14,12 +14,15 @@ from sklearn.metrics import balanced_accuracy_score, cohen_kappa_score, f1_score
 from thesis_final.calibrate.core import (
     aps_scores,
     calibrate,
+    class_sources,
     fit_temperature,
+    group_indices,
     prediction_range,
     q_emp,
     split_val,
     t_grid,
     temp_probs,
+    thresholds,
 )
 from thesis_final.cli import main as cli_main
 from thesis_final.config import ConfigError, compose
@@ -48,8 +51,43 @@ def test_t_grid_values():
 def test_q_emp_index_and_empty():
     vals = [i / 100 for i in range(20)]
     assert q_emp(vals, 0.10) == sorted(vals)[math.ceil(21 * 0.9) - 1]
-    assert q_emp([0.3], 0.10) == 0.3  # index clamped to n-1
-    assert q_emp([], 0.10) == 1.0
+    # rank ceil((n+1)(1-alpha)) > n: no finite threshold has the guarantee (n < 9 at alpha = 0.10)
+    assert q_emp([0.3], 0.10) == math.inf
+    assert q_emp([i / 10 for i in range(8)], 0.10) == math.inf
+    assert q_emp([i / 10 for i in range(9)], 0.10) == 0.8  # n = 9: rank 9 = the largest value
+    assert q_emp([], 0.10) == math.inf
+
+
+def test_thresholds_dgcp_pools_only_rare_grades():
+    # class 0: 12 joints, class 1: 12, classes 2-4: 4 each (rare). Groups {0}, {1}, {2, 3, 4}.
+    labels = [0] * 12 + [1] * 12 + [2] * 4 + [3] * 4 + [4] * 4
+    probs = [[0.6 if c == y else 0.1 for c in range(5)] for y in labels]
+    groups = [[0], [1], [2, 3, 4]]
+    th = thresholds(probs, labels, 0.10, 'dgcp', groups, min_class_n=10)
+    per_class = thresholds(probs, labels, 0.10, 'mondrian_grade')
+    assert th[:2] == per_class[:2]  # >= min_class_n: own threshold
+    assert per_class[2:] == [math.inf] * 3  # 4 joints each: no finite threshold
+    assert th[2] == th[3] == th[4] < math.inf  # pooled group of 12 joints
+    assert class_sources(labels, 5, 'dgcp', 10) == ['class', 'class', 'group', 'group', 'group']
+    assert class_sources(labels, 5, 'marginal') == ['all'] * 5
+    with pytest.raises(ValueError, match='every class'):
+        thresholds(probs, labels, 0.10, 'dgcp', [[0], [1]], min_class_n=10)
+
+
+def test_group_indices_maps_svdh_grades():
+    assert group_indices([[0], [1], [2, 3, 5]], [0, 1, 2, 3, 5]) == [[0], [1], [2, 3, 4]]
+
+
+def test_groups_config_validation():
+    cfg = compose(['profile=local'])
+    assert cfg.calibrate.grouping == 'dgcp' and cfg.calibrate.min_class_n == 100
+    assert [list(g) for g in cfg.calibrate.groups] == [[0], [1], [2, 3, 5]]
+    with pytest.raises(ConfigError, match='calibrate.groups'):
+        compose(['profile=local', 'calibrate.groups=[[0],[1],[2,3]]'])  # grade 5 missing
+    with pytest.raises(ConfigError, match='calibrate.groups'):
+        compose(['profile=local', 'calibrate.groups=[[0,1],[1],[2,3,5]]'])  # grade 1 twice
+    with pytest.raises(ConfigError, match='min_class_n'):
+        compose(['profile=local', 'calibrate.min_class_n=0'])
 
 
 def test_aps_scores_cumulative_descending():
@@ -203,8 +241,11 @@ def test_run_evaluate_golden_values(fake_logits: Path, tmp_path: Path):
     res = run_evaluate(compose(['profile=local', 'run.seeds=[42,1337]']), fake_logits, out, log=lambda *_: None)
     assert res['temperature']['per_seed'] == {'s42': 0.7000000000000001, 's1337': 0.6000000000000001}
     cp = res['conformal']['per_seed']
-    assert cp['s42']['set_size_counts'] == {'1': 22, '2': 19, '3': 31, '4': 49, '5': 39}
-    assert cp['s1337']['set_size_counts'] == {'1': 1, '2': 2, '3': 2, '4': 61, '5': 94}
+    # default grouping = dgcp: on these 60 calibration joints every grade has < min_class_n = 100, so all use their
+    # group threshold; s42 has only 6 joints of grade 1 (< 9), so its threshold is inf (grade 1 is always in the set)
+    assert cp['s42']['set_size_counts'] == {'1': 4, '2': 14, '3': 25, '4': 67, '5': 50}
+    assert cp['s1337']['set_size_counts'] == {'1': 2, '2': 3, '3': 10, '4': 51, '5': 94}
+    assert cp['s42']['quantiles_per_grade']['1'] == math.inf
     assert (cp['s42']['marginal_coverage'], cp['s1337']['marginal_coverage']) == (0.9625, 0.99375)
     cls = res['classification']['mean']
     assert cls['bacc4'] == pytest.approx(0.6419165488846899, abs=1e-15)

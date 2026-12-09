@@ -47,7 +47,7 @@ def load_seed(logits_dir: Path, seed: int, classes: list[int]) -> dict[str, Logi
 def evaluate_seed(val: LogitSet, test: LogitSet, cfg: DictConfig) -> dict[str, Any]:
     """Stage 5 (validation only), then stage 6 (test). Returns the calibration, metrics and prediction rows."""
     classes = list(cfg.data.classes)
-    cal = calibrate(val, cfg.calibrate)  # the test split never enters calibration
+    cal = calibrate(val, cfg.calibrate, classes)  # the test split never enters calibration
     t, th, tol = cal['T'], cal['q_grade'], cal['score_tol']
 
     p_raw = temp_probs(test.logits, 1.0)
@@ -140,6 +140,9 @@ def run_evaluate(cfg: DictConfig, logits_dir: Path, run_dir: Path, log=print) ->
         'source_logits': {'dir': str(logits_dir), 'per_seed': sources},
         'calibrate': OmegaConf.to_container(cfg.calibrate, resolve=True),
         'temperature': {'mean': statistics.mean(temps.values()), 'per_seed': temps},
+        'thresholds': {
+            k: {f: v['calibration_json'][f] for f in ('n_cal_grade', 'q_source', 'q_grade')} for k, v in per.items()
+        },
         'classification': _pack({k: v['classification'] for k, v in per.items()}),
         'calibration': {
             'before_ts': _pack({k: v['calibration_before_ts'] for k, v in per.items()}),

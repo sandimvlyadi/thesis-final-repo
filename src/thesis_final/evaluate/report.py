@@ -13,6 +13,22 @@ def _pct(x: Any) -> str:
     return '—' if x is None else f'{100 * x:.2f}%'
 
 
+def _threshold_lines(r: dict[str, Any], g: list[str]) -> list[str]:
+    """Groups and, per seed, the calibration joints and threshold source of each grade."""
+    c = r['calibrate']
+    out = ['']
+    if c['grouping'] == 'dgcp':
+        out.append(
+            f'- Groups (SvdH): {c["groups"]}; a grade with < {c["min_class_n"]} joints in calibration uses its group.'
+        )
+    for seed, t in (r.get('thresholds') or {}).items():
+        cells = ', '.join(
+            f'G{k}: n={n} {src} q={q:.4g}' for k, n, src, q in zip(g, t['n_cal_grade'], t['q_source'], t['q_grade'])
+        )
+        out.append(f'- Thresholds {seed}: {cells}.')
+    return out
+
+
 def render_report(r: dict[str, Any], classes: list[int]) -> str:
     seeds = [f's{s}' for s in r['seeds']]
     cls_m, cal_b, cal_a, cp = (
@@ -30,6 +46,7 @@ def render_report(r: dict[str, Any], classes: list[int]) -> str:
         f'α = {r["calibrate"]["alpha"]}, score_tol = {r["calibrate"]["score_tol"]:g}, '
         f'validation split `{r["calibrate"]["split"]}`. '
         f'N test = {cls_m["n_joints"]:.0f} joints.',
+        *_threshold_lines(r, g),
         '',
         f'## Mean over {len(seeds)} seed(s)',
         '',

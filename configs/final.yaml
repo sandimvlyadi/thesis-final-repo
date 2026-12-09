@@ -1,5 +1,5 @@
 # Defaults = the final model: ResNet-34 (ImageNet) + strong augmentation + logit adjustment (tau = 1.0)
-# -> temperature scaling -> Mondrian conformal prediction per grade (alpha = 0.10), 3 seeds.
+# -> temperature scaling -> grouped (DGCP) Mondrian conformal prediction (alpha = 0.10), 3 seeds.
 # Words such as off/on/yes/no MUST be quoted ("off"), because YAML 1.1 reads them as booleans.
 
 groups:                      # group file selection; override on the CLI, e.g. backbone=vit_small
@@ -79,7 +79,15 @@ calibrate:                   # stage 5 (validation logits only)
     stop: 2.8
     step: 0.1
   alpha: 0.10
-  grouping: mondrian_grade   # mondrian_grade | marginal
+  grouping: dgcp             # dgcp | mondrian_grade | marginal
+  # dgcp (Papaioannou et al., TMLR 2026, Alg. 1): a grade with >= min_class_n calibration joints keeps its own
+  # threshold, a rarer grade uses the pooled threshold of its severity group. Groups follow the SvdH erosion
+  # definition: 0 = none, 1 = discrete erosion, 2-5 = graded by the joint surface area affected up to complete
+  # collapse (van der Heijde 1999, as summarised in Boini & Guillemin, Ann Rheum Dis 2001). min_class_n = 100
+  # keeps the per-grade coverage stable (Beta spread sd ~0.03); with n = 20 (G5) the grade threshold degenerates
+  # to 1 (every set contains grade 5). Validation results are flat for every min_class_n >= 30.
+  groups: [[0], [1], [2, 3, 5]]   # SvdH grades
+  min_class_n: 100
   score_tol: 1.0e-9          # a class enters the set if score <= q + score_tol. 1e-9 = exact boundary, identical
                              # on every machine. 0 = strict comparison: whether a score of 1 passes a threshold
                              # of 1 is then decided by libm rounding and differs between platforms
