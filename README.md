@@ -316,7 +316,7 @@ uv run python scripts/colab_ctl.py follow -s thesis --job final   # reattach to 
 uv run python scripts/colab_ctl.py stop -s thesis                 # always release the VM (compute units)
 uv run python scripts/colab_ctl.py status -s thesis               # sessions, saved endpoint, unit usage
 uv run python scripts/colab_ctl.py keepalive -s thesis --minutes 30   # ping an idle VM (Colab ends idle sessions)
-rclone copy "$THESIS_FINAL_REMOTE/runs/<folder>" runs/<folder>  # fetch a finished run
+rclone --config "$RCLONE_CONF" copy "$THESIS_FINAL_REMOTE/runs/<folder>" runs/<folder>  # fetch a finished run
 ```
 
 It needs `RCLONE_CONF` pointing to an rclone config whose remote holds the BE data bundle, built
