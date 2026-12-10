@@ -95,3 +95,11 @@ calibrate:                   # stage 5 (validation logits only)
 evaluate:                    # stage 6
   ece_bins: 15
   n_boot: 0                  # >0 = 95% CI from a patient-level bootstrap
+
+figures:                     # thesis figures in <run>/figures after stages 5-6 (not part of the recipe)
+  enabled: true              # false = no figures; `python -m thesis_final figures --run <run>` draws them later
+  formats: [pdf, png]        # pdf (vector, fonts embedded) for the thesis, png for a quick look
+  dpi: 300                   # png only
+  width_cm: 14.0             # text width: A4 with 4-3-3-3 cm margins; figures are drawn at their final size
+  font: Times New Roman      # falls back to a metric-compatible serif (Liberation Serif, ...) if missing
+  decimal_comma: true        # Indonesian number format: 0,449 and 4.272

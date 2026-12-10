@@ -208,6 +208,34 @@ uv run python -m thesis_final env                                               
 `--checkpoint-dir` and `--logits-dir` expect a run folder with `s<seed>/model_best.pt` or
 `s<seed>/{val,test}_logits.npz`.
 
+### Thesis figures
+
+After stages 5-6 every run folder gets `figures/`: vector PDFs (Times New Roman embedded) and PNG previews,
+drawn at their final print width (`figures.width_cm`, default 14 cm = A4 text width with 4-3-3-3 cm margins),
+with Indonesian labels and number format (0,449; 4.272), plus `keterangan.md` with a draft caption and data notes
+per figure. The benchmark ResNet and MedMamba appear as cited reference values (RAM-H1200 Table 4, Figure 5,
+Tables 23 and 33).
+
+| File | Content | Needs |
+|---|---|---|
+| `kurva_pelatihan` | training loss, val QWK and val BACC per epoch, best epoch marked | `history.csv`, `train.json` |
+| `matriks_konfusi` | row-normalised confusion matrix: ResNet, MedMamba, proposed model (seeds pooled) | |
+| `matriks_konfusi_per_seed` | counts per seed | |
+| `recall_presisi_per_grade` | recall and precision per grade vs the benchmark, with 95% CI (bootstrap) or seed range | |
+| `diagram_reliabilitas` | reliability diagram before and after temperature scaling, ECE | `test_logits.npz` |
+| `prediksi_konformal` | conformal range size, coverage per grade, per DGCP group and overall | |
+| `forest_vs_benchmark` | the seven benchmark metrics, seed mean with 95% CI vs ResNet and MedMamba | `evaluate.n_boot > 0` |
+| `qwk_per_sendi` | QWK per joint vs the benchmark | |
+| `total_be_per_tangan` | total BE score per hand, predicted vs true, MAE and Pearson r | |
+
+A figure whose input is missing is skipped with a reason in `keterangan.md`; a figure that fails never fails the
+run. History and logits are also looked up in the folder the logits came from (`evaluate --logits-dir`).
+
+```bash
+uv run python -m thesis_final figures --run <run folder>              # (re)draw the figures of an existing run
+uv run python -m thesis_final run profile=gpu figures.enabled=false    # no figures
+```
+
 ### Prediction on new images
 
 ```bash

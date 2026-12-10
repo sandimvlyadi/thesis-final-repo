@@ -11,6 +11,8 @@ Commands:
             confidence_split.mode=load|compute applies the stage-2 weights first
   infer     stage 4: checkpoints -> val/test logits -> new run folder
   evaluate  stages 5-6 from existing val/test logits -> new run folder
+  figures   thesis figures of an evaluated run folder -> <run>/figures (also drawn automatically after stages
+            5-6 unless figures.enabled=false)
   predict   new joint images (no labels) -> grade + conformal range per seed and for the seed ensemble, using the
             model, preprocessing and calibration of a run folder (--model-run)
 
@@ -83,6 +85,12 @@ def _parser() -> argparse.ArgumentParser:
     )
     p.add_argument('--images', required=True, help='folder <case>/<joint>.bmp|png (RAM-H1200 layout)')
 
+    p = sub.add_parser('figures', help='thesis figures of an evaluated run folder -> <run>/figures')
+    p.add_argument('overrides', nargs='*', help='only figures.*=..., profile=..., e.g. figures.formats=[pdf]')
+    p.add_argument(
+        '--run', required=True, help='evaluated run folder (with results.json), as a path or a name under runs/'
+    )
+
     p = sub.add_parser('run', help='full pipeline, stages 2-6 (training, logits, TS + conformal, evaluation)')
     p.add_argument('overrides', nargs='*', help='key=value, e.g. profile=colab backbone=vit_small run.name=vit')
     return ap
@@ -104,6 +112,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == 'evaluate':
             return _evaluate(cfg, Path(args.logits_dir).expanduser())
+        if args.command == 'figures':
+            return _figures(cfg, args.run)
         if args.command == 'infer':
             return _infer(cfg, Path(args.checkpoint_dir).expanduser(), args.evaluate)
         if args.command == 'run':
@@ -210,7 +220,38 @@ def _predict(overrides: list[str], model_run: str, images: Path) -> int:
 def _run_evaluate(cfg, logits_dir: Path, run_dir: Path) -> dict:
     from .evaluate.pipeline import run_evaluate
 
-    return run_evaluate(cfg, logits_dir, run_dir)
+    results = run_evaluate(cfg, logits_dir, run_dir)
+    if cfg.figures.enabled:
+        _draw_figures(cfg, run_dir)
+    return results
+
+
+def _draw_figures(cfg, run_dir: Path) -> dict:
+    """Fail-soft: the figures never fail a run whose results are already written."""
+    try:
+        from .figures.core import make_figures
+
+        return make_figures(run_dir, cfg.figures)
+    except Exception as exc:  # noqa: BLE001 - e.g. matplotlib missing or an unreadable run folder
+        print(f'Warning: figures were not drawn ({type(exc).__name__}: {exc})', file=sys.stderr)
+        return {}
+
+
+def _figures(cfg, run: str) -> int:
+    from .runs import runs_root
+
+    path = Path(run).expanduser()
+    if not path.is_dir():
+        path = runs_root(cfg) / run
+    if not (path / 'results.json').is_file():
+        raise LogitsError(f'--run {run}: no results.json (run stages 5-6 first)')
+    from .figures.core import make_figures
+
+    status = make_figures(path.resolve(), cfg.figures)
+    for name, v in status.items():
+        print(f'  {name}: {v}')
+    print(f'Captions: {path / "figures" / "keterangan.md"}')
+    return 1 if any(v.startswith('error') for v in status.values()) else 0
 
 
 def _report(cfg, run_dir: Path, results: dict) -> None:
