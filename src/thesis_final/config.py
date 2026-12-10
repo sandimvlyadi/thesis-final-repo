@@ -147,6 +147,18 @@ class EvaluateCfg:
 
 
 @dataclass
+class FiguresCfg:
+    """Thesis figures written to <run>/figures after stages 5-6; never part of the recipe."""
+
+    enabled: bool = True
+    formats: list[str] = field(default_factory=lambda: ['pdf', 'png'])
+    dpi: int = 300
+    width_cm: float = 14.0
+    font: str = 'Times New Roman'
+    decimal_comma: bool = True
+
+
+@dataclass
 class BackboneCfg:
     name: str = '???'
     source: str = 'timm'
@@ -214,6 +226,7 @@ class Config:
     infer: InferCfg = field(default_factory=InferCfg)
     calibrate: CalibrateCfg = field(default_factory=CalibrateCfg)
     evaluate: EvaluateCfg = field(default_factory=EvaluateCfg)
+    figures: FiguresCfg = field(default_factory=FiguresCfg)
     backbone: BackboneCfg = field(default_factory=BackboneCfg)
     augment: AugmentCfg = field(default_factory=AugmentCfg)
     profile: ProfileCfg = field(default_factory=ProfileCfg)
@@ -488,6 +501,13 @@ def validate(cfg: DictConfig, check_cs_path: bool = True) -> None:
     if cfg.evaluate.ece_bins <= 0 or cfg.evaluate.n_boot < 0:
         e.append('evaluate.ece_bins must be > 0 and evaluate.n_boot >= 0')
 
+    # figures
+    f = cfg.figures
+    if not f.formats or any(x not in ('pdf', 'png', 'svg') for x in f.formats):
+        e.append(f'figures.formats={list(f.formats)} is invalid; use one or more of [pdf, png, svg]')
+    if f.dpi <= 0 or f.width_cm <= 0:
+        e.append('figures.dpi and figures.width_cm must be > 0')
+
     # profile
     p = cfg.profile
     _one_of(e, 'profile.device', p.device, ('cpu', 'cuda', 'mps'))
@@ -524,8 +544,9 @@ def load_saved_config(path: Path) -> DictConfig:
     return cfg
 
 
-# confidence_split.path differs per machine; resuming uses the CSV copy in the run folder (MD5 recorded)
-RECIPE_EXCLUDE = ('profile', 'groups.profile', 'run.resume', 'confidence_split.path')
+# confidence_split.path differs per machine; resuming uses the CSV copy in the run folder (MD5 recorded);
+# figures only changes how the results are drawn
+RECIPE_EXCLUDE = ('profile', 'groups.profile', 'run.resume', 'confidence_split.path', 'figures')
 
 
 def recipe_diff(a: DictConfig, b: DictConfig) -> list[str]:
