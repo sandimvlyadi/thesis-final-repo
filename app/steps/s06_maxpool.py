@@ -8,7 +8,7 @@ import streamlit as st
 import text_id as T
 from components import slide_player
 from steps import Ctx
-from steps._net import STEM_CHANNEL, channel, network, pick, player_text, position, size_formula, to_u8
+from steps._net import STEM_CHANNEL, channel, network, pick, player_text, position, scale_note, size_formula, to_u8
 from ui import formulas, get_pos, legend, num, tex
 
 
@@ -53,6 +53,7 @@ def render(ctx: Ctx) -> None:
         text=player_text(T.S6_PLAYER, S=n_in, P=pad, NCH=n_ch, O=n, C=c, K=k),
         on_pick=pick('s6_play', 1),
     )
+    scale_note([(T.MAP_IN.format(c=c), m_in), (T.MAP_OUT.format(c=c), m)])
 
     # the window on the input map, clipped to the map (max pooling ignores the padding)
     wy0, wx0 = i * stride - pad, j * stride - pad

@@ -10,7 +10,7 @@ import streamlit as st
 import text_id as T
 from components import slide_player
 from steps import Ctx
-from steps._net import channel, network, pick, player_text, to_u8
+from steps._net import channel, network, pick, player_text, scale_note, to_u8
 from ui import formulas, get_pos, legend, num, tex
 
 SPEED_5 = 2  # index of 5 positions per second: 49 cells take ten seconds
@@ -50,6 +50,7 @@ def render(ctx: Ctx) -> None:
         text=player_text(T.S8_PLAYER, NCH=n_ch, S=n, C=c, N=n * n),
         on_pick=pick('s8_play', 1),
     )
+    scale_note([(T.MAP_IN.format(c=c), m), (T.MAP_GAP.format(n=n_ch), gap)])
 
     st.markdown(f'**{T.S8_BARS.format(n=n_ch)}**')
     df = pd.DataFrame({'k': np.arange(n_ch), 'v': gap, 'sel': np.arange(n_ch) == c})

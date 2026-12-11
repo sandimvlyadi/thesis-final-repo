@@ -158,6 +158,15 @@ CH_NOTE_STEM = (
 CH_NOTE_BLOCK = 'Block ini punya {n} channel. Default: channel dengan mean tertinggi di block output.'
 CH_NOTE_GAP = 'layer4 punya {n} channel. Default: channel dengan GAP tertinggi.'
 PICK_MAP_HINT = 'Arahkan kursor untuk melihat nilai; klik untuk memilih posisi.'
+MAP_SCALE = (
+    'Warna gambar: setiap map diskalakan sendiri, hitam = nilai terkecil dan putih = nilai terbesar map itu '
+    '({maps}). Terang dan gelap hanya bisa dibandingkan di dalam satu map; nilai sebenarnya ada di tabel.'
+)
+MAP_RANGE = '{name}: {lo} … {hi}'
+MAP_IN = 'input channel {c}'
+MAP_OUT = 'output channel {c}'
+MAP_GAP = '{n} nilai GAP'
+MAP_RAW_IN = 'input: piksel 0–255 apa adanya, tidak diskalakan'
 
 # step 4
 S4_TITLE = 'Langkah 4 · First Convolution (conv1)'
@@ -258,16 +267,29 @@ S5_BEFORE = 'Sebelum: output conv1, channel {c} ({s}×{s})'
 S5_AFTER = 'Sesudah: output BatchNorm + ReLU, channel {c} ({s}×{s})'
 S5_T_BEFORE = 'Sebelum (output conv1)'
 S5_T_AFTER = 'Sesudah (output BatchNorm + ReLU)'
+S5_BEFORE_SHORT = 'sebelum'
+S5_AFTER_SHORT = 'sesudah'
 S5_FORMULA = 'Rumus lengkap: posisi (x = {x}, y = {y}), channel {c}'
 S5_RESULT = 'Hasilnya **{a}**.'
 S5_NEG = 'Nilai negatif dijadikan 0 oleh ReLU.'
 LG5_Z = 'output conv1 di posisi ini (Langkah 4): {z}'
 LG5_STATS = (
-    'mean ({mu}) dan variance ({var}) channel c, dihitung dari data training (running mean dan running variance, '
-    'tersimpan di checkpoint model)'
+    'mean ({mu}) dan variance ({var}) output conv1 channel c. **Bukan hasil belajar**, tetapi statistik: selama '
+    'training, mean dan variance setiap batch dirata-ratakan secara bergerak (running = {keep} × running + {m} × '
+    'nilai batch), sehingga mendekati mean dan variance di seluruh data training. Tersimpan di checkpoint '
+    '(bn1.running_mean, bn1.running_var) dan dibekukan saat inference, jadi hasilnya tidak bergantung pada gambar lain'
 )
-LG5_AFFINE = 'scale ({g}) dan shift ({b}) channel c hasil training, tersimpan di checkpoint model'
-LG5_EPS = 'konstanta kecil BatchNorm ({e}) agar tidak membagi dengan 0'
+LG5_AFFINE = (
+    'scale ({g}) dan shift ({b}) channel c. **Dipelajari** dengan gradient descent seperti weight conv, {init}. '
+    'Gunanya: setelah dinormalisasi, setiap channel boleh diskalakan dan digeser lagi sesuai kebutuhan model. '
+    'Tersimpan di checkpoint (bn1.weight, bn1.bias)'
+)
+LG5_INIT_IMAGENET = 'dimulai dari nilai ResNet-34 pretrained ImageNet (termasuk μ dan σ² awal)'
+LG5_INIT_NONE = 'dimulai dari γ = 1 dan β = 0 (training dari awal, tanpa pretrained)'
+LG5_EPS = (
+    'konstanta tetap {e} (default PyTorch). Bagian dari definisi lapisan BatchNorm: tidak dipelajari dan tidak '
+    'tersimpan di checkpoint. Mencegah pembagian dengan 0 jika variance sebuah channel ≈ 0'
+)
 LG5_T = 'output BatchNorm'
 LG5_A = 'output ReLU, yaitu hasil langkah ini'
 
@@ -359,6 +381,27 @@ S9_TOTAL = '**Logit**'
 S9_ALL = 'Logit semua grade'
 S9_COL_CPU = 'Logit (perhitungan ini, CPU)'
 S9_COL_OFF = 'Logit official'
+S9_LA_TITLE = 'Catatan: logit adjustment (hanya saat training)'
+S9_LA_OFF = 'Run ini tidak memakai logit adjustment (τ = 0): loss training dihitung langsung dari logit z.'
+S9_LA_TEXT = (
+    'Data training sangat tidak seimbang: grade 0 jauh lebih banyak daripada grade lain. Saat training, loss '
+    'dihitung dari **z + τ · ln π**, bukan dari z, dengan τ = {t}. Offset ini paling negatif untuk grade yang '
+    'paling jarang. Saat inference, termasuk di langkah ini, offset **tidak** ditambahkan: logit di atas adalah '
+    'output model apa adanya.'
+)
+S9_LA_N = 'Jumlah sendi training'
+S9_LA_TOTAL = 'Jumlah'
+S9_LA_EFFECT = (
+    'Akibatnya: supaya tetap bisa menebak grade langka dengan benar saat training, model terpaksa belajar memberi '
+    'logit yang lebih tinggi untuk grade itu. Saat inference offset-nya hilang, sehingga logit grade langka tidak '
+    'tenggelam oleh grade 0. Pengaruhnya sudah tertanam di weight, jadi tidak ada langkah tambahan di sini.'
+)
+LG9_LA_L = 'loss yang diminimalkan saat training'
+LG9_LA_CE = 'cross-entropy: −ln(probability grade yang benar), dari softmax'
+LG9_LA_Z = 'logit dari lapisan ini (5 nilai, satu per grade)'
+LG9_LA_TAU = 'kekuatan logit adjustment, {t} untuk run ini (train.logit_adjust_tau)'
+LG9_LA_PI = 'prior: proporsi setiap grade di data training ({n} sendi, train.json seed {s}), dibatasi minimal 1e-8'
+LG9_LA_Y = 'grade yang benar (label)'
 S9_OFFICIAL = (
     'Logit official dihitung saat inference di GPU dan dipakai di Langkah 10–12. Selisih kecil dengan perhitungan CPU '
     'ini berasal dari perbedaan hardware.'
@@ -536,6 +579,12 @@ S12_LABEL = 'Label dataset'
 S12_SAME = 'Predicted grade sama dengan label dataset.'
 S12_INSIDE = 'Predicted grade berbeda dengan label dataset, tapi label ada di dalam conformal range.'
 S12_OUTSIDE = 'Label dataset berada di luar conformal range.'
+S12_SEEDS = 'Sendi ini di setiap seed'
+S12_PROB = 'Probability'
+S12_SEEDS_NOTE = (
+    'Setiap seed adalah model terpisah: resep sama, dilatih dengan seed acak berbeda, dengan T dan threshold '
+    'sendiri. Angka di tesis adalah rata-rata {n} seed. Halaman ini memakai seed {s} (sidebar, ditebalkan).'
+)
 S12_HAND = 'Semua sendi tangan ini'
 S12_COL_JOINT = 'Sendi'
 S12_TOTAL = 'Total'

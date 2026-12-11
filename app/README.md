@@ -17,21 +17,21 @@ one scrolling page:
 | 2 Resize & Augmentation | ROI → 224 × 224 (x86-exact bilinear, worked out for a clicked pixel); augmentation examples (training only) |
 | 3 Input tensor | x = pixel / 255, shape [1, 1, 224, 224] |
 | 4 conv1 | 7 × 7 stride-2 convolution, played position by position: input window × weights, summed into one output cell |
-| 5 BatchNorm and ReLU | eval-mode BatchNorm with the running statistics, then ReLU |
+| 5 BatchNorm and ReLU | eval-mode BatchNorm with the running statistics, then ReLU; where μ, σ², γ, β and ε come from |
 | 6 Max pooling | 3 × 3 stride-2 window and its maximum, played position by position |
 | 7 Residual stages | layer1–layer4, one BasicBlock at a time: either 3 × 3 conv played over every input channel, then BN, + shortcut, ReLU at the cell |
 | 8 Global average pooling | 512 × 7 × 7 → 512, one channel's 49 cells added up one by one |
-| 9 Linear layer | logits per grade, channel contributions, class activation maps |
+| 9 Linear layer | logits per grade, channel contributions, class activation maps; a note on logit adjustment (training only: prior per grade from `train.json`, offset τ · ln π) |
 | 10 Temperature scaling | z / T and softmax; how calibration chose T (NLL of every candidate on the tune half of the validation split, recomputed from `val_logits.npz`) |
 | 11 Conformal range | A: APS score of every grade as a running sum; B: every threshold recomputed from the calibration joints (histogram per grade or group, rank ⌈(n + 1)(1 − α)⌉); C: score ≤ threshold, set and range |
-| 12 Final result | prediction and range against the dataset grade, for the joint and for every joint of the hand |
+| 12 Final result | prediction and range against the dataset grade, for the joint and for every joint of the hand; the joint under every seed of the run |
 
 Every step reads from top to bottom: pictures, then tables, then the full formula in a section that is closed at
 first. Steps 4, 6, 7 and 8 are animated (`components/slide_player.js`): the window slides over a pseudo-3D input
 stack and the output map fills in, with start/pause, single steps and a speed choice; the animation runs in the
 browser and the page hears about the position only on a pause or a click. One position, chosen by clicking a pixel
 or a cell, is shared by all steps and mapped onto each feature map. Every formula is written as symbols, then what
-each symbol is and where its value comes from, then the numbers substituted.
+each symbol is and where its value comes from, then the numbers substituted. Min-max-scaled pictures of feature maps carry a caption with each map's own range.
 
 ## Where the numbers come from
 
