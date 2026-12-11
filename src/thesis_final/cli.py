@@ -15,6 +15,8 @@ Commands:
             5-6 unless figures.enabled=false)
   predict   new joint images (no labels) -> grade + conformal range per seed and for the seed ensemble, using the
             model, preprocessing and calibration of a run folder (--model-run)
+  compare   evaluated run folders against a base run and the published benchmark: paired patient-level
+            bootstrap of the seed means, Holm correction -> <base>/compare/compare.{json,md}
 
 Examples: python -m thesis_final run profile=colab            # final model, 3 seeds
           python -m thesis_final run profile=gpu backbone=vit_small run.name=vit
@@ -91,6 +93,15 @@ def _parser() -> argparse.ArgumentParser:
         '--run', required=True, help='evaluated run folder (with results.json), as a path or a name under runs/'
     )
 
+    p = sub.add_parser('compare', help='paired bootstrap + Holm: runs vs a base run and vs the benchmark')
+    p.add_argument('overrides', nargs='*', help='only profile=... (where runs/ is)')
+    p.add_argument('--base', required=True, help='base run folder, as a path or a name under runs/')
+    p.add_argument('--vs', nargs='*', default=[], help='run folders compared with the base (paths or names)')
+    p.add_argument('--no-benchmark', action='store_true', help='skip the comparison with the published benchmark')
+    p.add_argument('--n-boot', type=int, default=2000, help='bootstrap resamples (default 2000)')
+    p.add_argument('--seed', type=int, default=0, help='bootstrap RNG seed (default 0)')
+    p.add_argument('--out', help='output folder (default <base>/compare)')
+
     p = sub.add_parser('run', help='full pipeline, stages 2-6 (training, logits, TS + conformal, evaluation)')
     p.add_argument('overrides', nargs='*', help='key=value, e.g. profile=colab backbone=vit_small run.name=vit')
     return ap
@@ -114,6 +125,8 @@ def main(argv: list[str] | None = None) -> int:
             return _evaluate(cfg, Path(args.logits_dir).expanduser())
         if args.command == 'figures':
             return _figures(cfg, args.run)
+        if args.command == 'compare':
+            return _compare(cfg, args)
         if args.command == 'infer':
             return _infer(cfg, Path(args.checkpoint_dir).expanduser(), args.evaluate)
         if args.command == 'run':
@@ -252,6 +265,37 @@ def _figures(cfg, run: str) -> int:
         print(f'  {name}: {v}')
     print(f'Captions: {path / "figures" / "keterangan.md"}')
     return 1 if any(v.startswith('error') for v in status.values()) else 0
+
+
+def _resolve_run(cfg, run: str, flag: str) -> Path:
+    from .runs import runs_root
+
+    path = Path(run).expanduser()
+    if not path.is_dir():
+        path = runs_root(cfg) / run
+    if not (path / 'results.json').is_file():
+        raise LogitsError(f'{flag} {run}: no results.json (run stages 5-6 first)')
+    return path.resolve()
+
+
+def _compare(cfg, args) -> int:
+    from .compare import CompareError, run_compare
+
+    base = _resolve_run(cfg, args.base, '--base')
+    others = [_resolve_run(cfg, r, '--vs') for r in args.vs]
+    out = Path(args.out).expanduser() if args.out else None
+    try:
+        result = run_compare(
+            base, others, out_dir=out, benchmark=not args.no_benchmark, n_boot=args.n_boot, seed=args.seed
+        )
+    except CompareError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    for fam in result['families']:
+        sig = [r['metric'] for r in fam['rows'] if r['p_holm'] < 0.05]
+        print(f'{fam["base"]} vs {fam["other"]}: significant after Holm: {", ".join(sig) or "none"}')
+    print(f'Tables: {Path(result["out_dir"]) / "compare.md"}')
+    return 0
 
 
 def _report(cfg, run_dir: Path, results: dict) -> None:

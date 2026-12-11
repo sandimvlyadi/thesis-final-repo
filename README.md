@@ -236,6 +236,28 @@ uv run python -m thesis_final figures --run <run folder>              # (re)draw
 uv run python -m thesis_final run profile=gpu figures.enabled=false    # no figures
 ```
 
+### Comparing runs (ablations, benchmark)
+
+`compare` tests whether a base run differs from other runs and from the published benchmark, on the test split:
+
+- **Paired runs.** The test patients are resampled with replacement (patient-level bootstrap, default 2,000
+  resamples, seed 0). Every run and every seed uses the same draw. Each run's metric is averaged over its seeds,
+  and the difference `base - other` gives a 95% percentile CI and a two-sided p-value,
+  `2 * min(P(d <= 0), P(d >= 0))`, floored at `1 / (n_boot + 1)`.
+- **Benchmark.** The base run is compared with ResNet and MedMamba from RAM-H1200 Table 4. These are fixed
+  numbers (one run each, no predictions), so the p-value covers only the base run's uncertainty.
+- **Holm correction.** One family per comparison, over the seven benchmark metrics (QWK, MAE, BACC, ACC, W1-ACC,
+  P/N-SEN, P/N-ACC), gives `p_holm`; this is the reported significance. `p_holm_all` pools all paired comparisons
+  as a stricter check.
+
+```bash
+uv run python -m thesis_final compare --base <final run> --vs <ablation run> [<ablation run> ...]
+uv run python -m thesis_final compare --base <final run> --no-benchmark --vs <run> --n-boot 5000
+```
+
+Runs are given as paths or as folder names under `runs/`. All runs must be evaluated on the same test joints.
+The output is `<base>/compare/compare.json` and `compare.md` (or `--out <folder>`).
+
 ### Prediction on new images
 
 ```bash
@@ -354,6 +376,8 @@ src/thesis_final/
   calibrate/             temperature scaling + grouped conformal prediction              (stage 5)
   evaluate/              metrics, results.json, report.md                                (stage 6)
   predict/               prediction on new joint images
+  figures/               thesis figures of an evaluated run
+  compare/               paired bootstrap + Holm: runs vs a base run and vs the benchmark
   cli.py                 python -m thesis_final <command>
 scripts/                 check_data.py, make_data_bundle.py, aug_digest.py, colab_ctl.py
 tests/                   pytest suite (synthetic data, golden values)
