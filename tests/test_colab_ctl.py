@@ -221,3 +221,16 @@ def test_env_prefix_forwards_remote(ctl, monkeypatch):
     monkeypatch.setenv('THESIS_FINAL_REMOTE', 'box:my runs')
     assert ctl.env_prefix() == "export THESIS_FINAL_REMOTE='box:my runs'; "
     assert ctl.jobs_remote('thesis', 'final') == 'box:my runs/jobs/thesis/final'
+
+
+def test_follow_resends_params_until_a_call_runs_on_the_vm(ctl, monkeypatch):
+    """Incident 2026-12-10: the first `colab exec` hung, the job parameters were dropped from the next call and the
+    VM answered "job does not exist". The parameters must be sent again until one call has run on the VM."""
+    params = {'cmd': 'true'}
+    sent = []
+    replies = iter([(124, ''), (0, '[vm] job j1 started\n'), (0, '__JOB_DONE_RC_0__\n')])
+    monkeypatch.setattr(ctl, '_poller', lambda job, p, window: p)
+    monkeypatch.setattr(ctl, 'exec_py', lambda session, code, *a, **k: (sent.append(code), next(replies))[1])
+    monkeypatch.setattr(ctl.time, 'sleep', lambda s: None)
+    assert ctl._follow('thesis', 'j1', params) == 0
+    assert sent == [params, params, None]
