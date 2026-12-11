@@ -9,8 +9,12 @@ styles. Magnitudes (confusion matrices) use a single blue ramp.
 from __future__ import annotations
 
 import math
+import os
 from pathlib import Path
 
+# Figures are written to files only. Override MPLBACKEND before the import: Colab exports
+# module://matplotlib_inline.backend_inline, which ``import matplotlib`` rejects without matplotlib-inline.
+os.environ['MPLBACKEND'] = 'agg'
 import matplotlib
 
 matplotlib.use('Agg')

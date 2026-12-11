@@ -140,3 +140,17 @@ def test_figures_disabled_and_cli(logits_dir: Path, tmp_path: Path, capsys):
     assert (run_dir / 'figures' / 'matriks_konfusi.svg').is_file()
     assert cli_main(['figures', '--run', 'nope', 'profile=local', f'profile.runs_root={runs}']) == 2
     assert 'no results.json' in capsys.readouterr().err
+
+
+def test_figures_ignore_notebook_backend_from_env():
+    """Colab exports MPLBACKEND=module://matplotlib_inline.backend_inline to every process. Without the
+    matplotlib-inline package that value makes ``import matplotlib`` raise, so no run trained on Colab got figures."""
+    import os
+    import subprocess
+    import sys
+
+    env = {**os.environ, 'MPLBACKEND': 'module://matplotlib_inline.backend_inline'}
+    code = 'import thesis_final.figures.style, matplotlib; print(matplotlib.get_backend())'
+    out = subprocess.run([sys.executable, '-c', code], env=env, capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip().lower() == 'agg'
