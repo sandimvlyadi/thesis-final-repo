@@ -282,6 +282,16 @@ The repository does not detect or crop joints from full radiographs; it expects 
 Trained checkpoints are not stored in this repository. Because they are derived from RAM-H1200, any
 redistribution of weights must respect the dataset license.
 
+### Simulation app
+
+`app/` is a Streamlit page that follows one joint of the dataset through a finished run, step by step, from the
+radiograph to the conformal range, with the real numbers at every stage (user interface in Indonesian). See
+[app/README.md](app/README.md).
+
+```bash
+uv run --extra app --env-file .env streamlit run app/streamlit_app.py
+```
+
 ## Configuration
 
 | File | Content |
@@ -357,6 +367,7 @@ resort: `colab sessions`, then `colab stop -s <endpoint>`.
 ```bash
 uv run pytest -q                    # synthetic dataset; a few minutes on a laptop CPU
 RUN_SLOW=1 uv run pytest -q         # + reproducibility with 2 data-loader workers
+uv run --extra app pytest -q tests/app   # simulation app (app/README.md)
 uvx ruff@0.17.6 check . && uvx ruff@0.17.6 format --check .
 ```
 
@@ -383,6 +394,7 @@ src/thesis_final/
   compare/               paired bootstrap + Holm: runs vs a base run and vs the benchmark
   cli.py                 python -m thesis_final <command>
 scripts/                 check_data.py, make_data_bundle.py, aug_digest.py, colab_ctl.py
+app/                     Streamlit simulation: one joint through the model, step by step
 tests/                   pytest suite (synthetic data, golden values)
 ```
 
