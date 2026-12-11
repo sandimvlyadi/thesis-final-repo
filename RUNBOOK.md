@@ -1,0 +1,279 @@
+# RUNBOOK: final rerun for Bab IV and the appendix
+
+Started 2026-12-10, 21:26 WIB. Goal: rerun the final model and its ablations from scratch, on two kinds of
+hardware, as the single source of the numbers in Bab IV and the appendix.
+
+## 1. Locked decisions
+
+- **Final model (locked):** ResNet-34 ImageNet + strong augmentation + logit adjustment tau = 1 + temperature
+  scaling + DGCP conformal prediction (alpha = 0.10, groups {0}, {1}, {2,3,5}). 3 seeds (42, 1337, 2026), 50 epochs.
+- **Thesis title (approved, pending supervisor):** "Pengembangan Model Klasifikasi Ordinal Skor Erosi Sharp/van der
+  Heijde Berbasis Deep Learning dengan Penyeimbangan Kelas dan Prediksi Konformal pada Citra Radiografi Sendi
+  Tangan Artritis Reumatoid".
+- **Selection rule:** no choice is made on the test split. The ablations only explain the locked model.
+- **Code:** all runs use commit `6a67e37` (main). The main working tree is not changed while the runs go.
+- **Statistics:** paired patient-level bootstrap, 2,000 resamples, seed 0; Holm correction per comparison over the
+  7 benchmark metrics (QWK, MAE, BACC, ACC, W1-ACC, P/N-SEN, P/N-ACC).
+
+## 2. Runs
+
+| ID | What it answers | Override | Colab (L4) | RTX 3060 |
+|---|---|---|---|---|
+| R0 | Final model | none | `done_colab_final` | `done_rtx_final` |
+| R1 | Effect of logit adjustment | `train.logit_adjust_tau=0` | `done_colab_abl_tau0` | `done_rtx_abl_tau0` |
+| R4 | Strong vs base augmentation | `augment=base` | `done_colab_abl_augbase` | `done_rtx_abl_augbase` |
+| R7 | Augmentation vs none | `augment=none` | `done_colab_abl_augnone` | `done_rtx_abl_augnone` |
+| R3 | Pretraining vs scratch, benchmark-like (200 epochs) | `backbone.pretrained=none train.epochs=200` | `done_colab_abl_scratch_e200` | `done_rtx_abl_scratch_e200` |
+
+All runs: `evaluate.n_boot=2000`. Folder names get a `yymmddHHMMSS_` prefix.
+
+R3 separates the gap between R0 and the published benchmark (Yang et al., 2026, Table 4: ResNet from scratch,
+200 epochs, ordinal BCE, no balancing) into a pretraining effect (R0 vs R3) and a recipe effect (R3 vs benchmark).
+
+**Main run for the thesis:** `done_colab_final` (L4). The RTX runs are the cross-hardware replication.
+**Fallback (decided 2026-12-10):** if Colab produces no complete final run (L4 allocation was refused with HTTP 503
+at 21:45), `done_rtx_final` is the main run for Bab IV; the conformal variants are then `done_rtx_conf_*`, and the
+Colab replication moves to later. No switch to another GPU type (A100, T4) without a new decision.
+
+## 3. Execution
+
+| Queue | Order | Status |
+|---|---|---|
+| Colab session `thesis` | R0, R1, R4, R7 | DONE: 2026-12-10 21:53 to 2026-12-11 01:12 (all exit 0) |
+| Colab session `thesis2` | R3 (`done_colab_abl_scratch_e200`), starts when `thesis` ends | DONE: 2026-12-11 01:16 to 04:23 (exit 0) |
+| RTX 3060 | R0, R1, R4, R7, R3 | DONE: 2026-12-10 21:26 to 2026-12-11 07:55 (all exit 0) |
+| Post-run | starts when all three queues end | DONE: 07:55 to 08:02, ALL CHECKS PASSED |
+| RTX conformal variants (by hand) | `done_rtx_conf_*` | DONE: 2026-12-11 22:18 to 22:23 |
+| Colab figures (by hand) | figures of the 5 Colab-trained runs | DONE: 2026-12-11 evening (section 3, incident; section 8, step 6) |
+
+All the runs finished, so the main run is `runs/261210215346_done_colab_final` (the fallback was not used).
+
+- Colab allows one L4 session at a time, so the two Colab queues run one after the other, not in parallel.
+  Each queue stops its VM when it ends (also on error), and retries a refused L4 allocation up to 6 times
+  (5 min apart).
+- Incident 21:38: the first R3 try never started ("job does not exist on the VM"): its first `colab exec` hung, and
+  `colab_ctl` then stopped sending the job parameters. Fixed in `scripts/colab_ctl.py` (`_follow` keeps sending
+  them until one call has run on the VM; PR #6, with a regression test), and R3 was queued again after VM1.
+- Incident 21:28: the first L4 allocation for `thesis` was refused (`[vm1] UP FAILED`). The VM1 queue was
+  restarted through `chain_vm1.sh` after the first R3 try ended; its first retry was refused again (21:45) and the
+  second one got an L4 (21:53).
+- Incident found on 2026-12-11: the 5 runs trained on Colab had **no figures**. Colab exports
+  `MPLBACKEND=module://matplotlib_inline.backend_inline` to every process; without `matplotlib-inline` that makes
+  `import matplotlib` raise, and the fail-soft figure step only printed `Warning: figures were not drawn`
+  (`colab_vm1.log`, `colab_vm2.log`). Models, metrics and conformal results are not affected. The figures were
+  drawn on the local PC from the fetched run folders and synced (section 8, step 6). Code fix: PR #5.
+- Colab results sync to `gdrive:thesis-final-arch/runs/` after each seed; RTX results sync there too
+  (`profile.sync.enabled=true`).
+- Cost: about 2.7 compute units per hour on L4, about 20 units in all (balance 262).
+
+Scripts and logs (gitignored): `runs/_launch_logs/`
+
+| File | Content |
+|---|---|
+| `scripts/colab_vm1.sh`, `scripts/colab_vm2.sh`, `scripts/chain_vm1.sh`, `scripts/chain_vm2.sh` | Colab queues |
+| `scripts/rtx.sh` | RTX queue |
+| `scripts/postrun.sh`, `scripts/check_runs.py` | post-run steps (section 4) |
+| `scripts/rtx_conf.sh` | conformal variants on the RTX final run (by hand, 2026-12-11) |
+| `colab_vm1.log`, `colab_vm2.log`, `rtx.log`, `postrun.log`, `postrun_checks.md` | logs and checks |
+| `rtx_conf.log`, `colab_figures.log` | logs of the steps run by hand |
+
+The full command of every step is in section 8, so the logs and scripts are not needed to repeat the runs.
+
+Progress: `tail -f runs/_launch_logs/rtx.log` (likewise for the others);
+`uv run python scripts/colab_ctl.py status`.
+
+## 4. Post-run steps (automatic, `postrun.sh`)
+
+1. **Fetch** the `done_colab_*` folders from `gdrive:thesis-final-arch/runs/` into `runs/` (without checkpoints,
+   `*.pt`, to save disk).
+2. **Checks** -> `runs/_launch_logs/postrun_checks.md`:
+   - every run has 3 seeds with `predictions.csv` and a `results.json`;
+   - the GPU in each `env.json` (L4 for Colab, RTX 3060 for local);
+   - reproducibility: `done_colab_final` must be bit-identical (test logits and `predictions.csv`) to the earlier
+     L4 run `261208225503_final_colab` / `261209125758_final_colab_dgcp`, and `done_rtx_final` to
+     `261208212207_final` / `261209125736_final_dgcp`.
+3. **Compare** (paired bootstrap + Holm), per hardware: final vs R1, R4, R7, R3, and vs the benchmark ResNet and
+   MedMamba -> `<final run>/compare/compare.{json,md}`. Also `abl_scratch_e200` vs the benchmark (recipe effect)
+   -> `<scratch run>/compare/` (run by hand on 2026-12-11, missing from `postrun.sh`). Uses the `compare` command
+   from PR #4 (run from the worktree `../thesis-final-repo-compare`; merged into main on 2026-12-11).
+4. **Conformal variants** on the logits of the main run (`done_colab_final`, else `done_rtx_final`) (stages 5-6
+   only, no training; `evaluate.n_boot=2000`). On 2026-12-11 the same 5 variants were also run by hand on the logits
+   of `done_rtx_final` as `done_rtx_conf_*` (cross-hardware replication; `scripts/rtx_conf.sh`):
+
+   | Run name (Colab / RTX) | Override | Answers |
+   |---|---|---|
+   | `done_colab_conf_marginal` / `done_rtx_conf_marginal` | `calibrate.grouping=marginal` | one threshold for all grades |
+   | `done_colab_conf_mondrian` / `done_rtx_conf_mondrian` | `calibrate.grouping=mondrian_grade` | one threshold per grade |
+   | `done_colab_conf_alpha05` / `done_rtx_conf_alpha05` | `calibrate.alpha=0.05` | 95% target coverage |
+   | `done_colab_conf_alpha15` / `done_rtx_conf_alpha15` | `calibrate.alpha=0.15` | 85% target coverage |
+   | `done_colab_conf_alpha20` / `done_rtx_conf_alpha20` | `calibrate.alpha=0.20` | 80% target coverage |
+
+   The two hardware sets agree within 0.8 percentage points of marginal coverage. With alpha = 0.20 the marginal
+   coverage is about 90%, not 80%, on both: grade 0 dominates the marginal value, while the grade >= 2 coverage is
+   close to the target (80-82%). State this in the appendix so that it is not read as a calibration error.
+
+## 5. After the post-run (manual, with review)
+
+1. DONE: read `postrun_checks.md` (all 10 runs complete, GPUs as expected, both finals bit-identical).
+2. Summarise the tables for Bab IV and the appendix from `compare.md`, `results.json` and the conformal variants.
+3. DONE: PR #4 (`compare`) merged; PR #5 (figures backend on Colab) and PR #6 (`colab_ctl.py` fix + this
+   runbook) opened, each with a regression test.
+4. Update the README results table to `done_colab_final`.
+5. DONE: conformal variants on the RTX final run (`done_rtx_conf_*`) and the figures of the Colab-trained runs.
+
+## 6. Mapping to the thesis
+
+| Thesis part | Source |
+|---|---|
+| Bab IV, main results vs benchmark (H1) | `done_colab_final`: `results.json`, `compare.md` (vs ResNet, MedMamba), figures |
+| Bab IV, class balancing (H2) | compare: final vs `abl_tau0` |
+| Bab IV, conformal prediction (H3) | `done_colab_final` conformal results; coverage per grade and per DGCP group |
+| Appendix, augmentation | compare: final vs `abl_augbase`, `abl_augnone` |
+| Appendix, pretraining vs scratch | compare: final vs `abl_scratch_e200`; `abl_scratch_e200` vs benchmark |
+| Appendix, conformal variants and alpha | `done_colab_conf_*` |
+| Appendix, reproducibility across hardware | all `done_rtx_*` vs `done_colab_*`, including `done_rtx_conf_*` vs `done_colab_conf_*` |
+
+Claims to state with care (from the earlier runs, after Holm): BACC and P/N-SEN beat both benchmark models;
+QWK vs the benchmark ResNet does not survive Holm (raw p 0.049, p_holm about 0.2).
+
+## 7. If something fails
+
+| Problem | What to do |
+|---|---|
+| A Colab queue fails | Check its log; release the VM with `uv run python scripts/colab_ctl.py stop -s <session>`; rerun only the missing runs with `run.resume=<folder>` |
+| A Colab run did not sync | `rclone --config "$RCLONE_CONF" lsf gdrive:thesis-final-arch/runs/` |
+| The RTX queue stops | Continue with `run.resume=<folder>` (finished seeds are skipped) |
+| Disk full (`/data` had 11 GB free; about 9 GB on 2026-12-11) | Delete `model_best.pt` of the old runs that are no longer needed. A new git worktree run with `uv run` creates its own `.venv` (about 6 GB with torch): run the tests there with the main venv instead, `PYTHONPATH=src ../thesis-final-repo/.venv/bin/python -m pytest` |
+| A run on Colab has no figures | Draw them locally: `uv run python -m thesis_final figures --run runs/<folder>`, then copy `figures/` to the remote (section 8, step 6) |
+| Reproducibility check fails | Do not use the new runs yet; compare `env.json` (versions, GPU) of the old and new run |
+
+## 8. Every command that was run
+
+All commands run from the repo root `/data/Smart-X/thesis-final-repo` on commit `6a67e37` (main). They need the
+variables from `.env` (`RCLONE_CONF`, `THESIS_FINAL_REMOTE` = `gdrive:thesis-final-arch`, Colab credentials):
+
+```bash
+set -a; source .env; set +a
+```
+
+Each queue was a bash script started in the background with its output written to its log, for example
+`bash runs/_launch_logs/scripts/rtx.sh > runs/_launch_logs/rtx.log 2>&1 &`. The scripts are kept in
+`runs/_launch_logs/scripts/` (gitignored). The commands below are what they ran, written out.
+
+### Step 1. RTX 3060 queue (`rtx.sh`, 2026-12-10 21:26 to 2026-12-11 07:55)
+
+Every run syncs to the remote after each seed.
+
+```bash
+uv run python -m thesis_final run profile=gpu profile.sync.enabled=true run.name=done_rtx_final evaluate.n_boot=2000
+uv run python -m thesis_final run profile=gpu profile.sync.enabled=true run.name=done_rtx_abl_tau0 evaluate.n_boot=2000 train.logit_adjust_tau=0
+uv run python -m thesis_final run profile=gpu profile.sync.enabled=true run.name=done_rtx_abl_augbase evaluate.n_boot=2000 augment=base
+uv run python -m thesis_final run profile=gpu profile.sync.enabled=true run.name=done_rtx_abl_augnone evaluate.n_boot=2000 augment=none
+uv run python -m thesis_final run profile=gpu profile.sync.enabled=true run.name=done_rtx_abl_scratch_e200 evaluate.n_boot=2000 backbone.pretrained=none train.epochs=200
+```
+
+### Step 2. Colab queue VM1, session `thesis` (`colab_vm1.sh`, started again by `chain_vm1.sh`)
+
+```bash
+C="uv run python scripts/colab_ctl.py"
+# get an L4; up to 6 tries, 5 min apart; on a refusal: $C stop -s thesis; sleep 300
+$C up -s thesis --gpu L4
+$C run -s thesis --job done_colab_final       -- run profile=colab run.name=done_colab_final evaluate.n_boot=2000
+$C run -s thesis --job done_colab_abl_tau0    -- run profile=colab run.name=done_colab_abl_tau0 evaluate.n_boot=2000 train.logit_adjust_tau=0
+$C run -s thesis --job done_colab_abl_augbase -- run profile=colab run.name=done_colab_abl_augbase evaluate.n_boot=2000 augment=base
+$C run -s thesis --job done_colab_abl_augnone -- run profile=colab run.name=done_colab_abl_augnone evaluate.n_boot=2000 augment=none
+$C stop -s thesis   # always, also on error (trap EXIT)
+```
+
+`chain_vm1.sh` waited until no `colab_vm2.sh` process was left (`pgrep -f colab_vm2.sh`, checked every 60 s), then
+started `colab_vm1.sh`.
+
+### Step 3. Colab queue VM2, session `thesis2` (`colab_vm2.sh`, started by `chain_vm2.sh` after VM1)
+
+```bash
+$C up -s thesis2 --gpu L4   # same retry loop as VM1
+$C run -s thesis2 --job done_colab_abl_scratch_e200_r2 -- run profile=colab run.name=done_colab_abl_scratch_e200 evaluate.n_boot=2000 backbone.pretrained=none train.epochs=200
+$C stop -s thesis2
+```
+
+The first try (job `done_colab_abl_scratch_e200`, 21:38) never started on the VM (section 3, incident 21:38). The
+job name `..._r2` belongs to the second try. `chain_vm2.sh` waited until no `chain_vm1.sh` or `colab_vm1.sh` process
+was left before it started `colab_vm2.sh`.
+
+### Step 4. Post-run (`postrun.sh`, started when no queue process was left; 07:55 to 08:02)
+
+```bash
+PY=.venv/bin/python
+CMP_SRC=../thesis-final-repo-compare/src   # the compare command, PR #4 (merged since: drop PYTHONPATH)
+
+# 4.1 fetch every done_colab_* folder without checkpoints
+for d in $(rclone --config "$RCLONE_CONF" lsf --dirs-only "$THESIS_FINAL_REMOTE/runs" | grep '_done_colab_'); do
+  d=${d%/}; rclone --config "$RCLONE_CONF" copy --exclude "*.pt" "$THESIS_FINAL_REMOTE/runs/$d" "runs/$d"
+done
+
+# 4.2 completeness, GPU and bit-identity checks -> runs/_launch_logs/postrun_checks.md
+$PY runs/_launch_logs/scripts/check_runs.py
+
+# 4.3 compare (paired bootstrap, 2,000 resamples, seed 0, Holm), final vs the ablations and vs the benchmark
+PYTHONPATH=$CMP_SRC $PY -m thesis_final compare --base runs/261210215346_done_colab_final \
+  --vs runs/261210224545_done_colab_abl_tau0 runs/261210233405_done_colab_abl_augbase \
+       runs/261211002233_done_colab_abl_augnone runs/261211011646_done_colab_abl_scratch_e200
+PYTHONPATH=$CMP_SRC $PY -m thesis_final compare --base runs/261210212642_done_rtx_final \
+  --vs runs/261210224606_done_rtx_abl_tau0 runs/261211000526_done_rtx_abl_augbase \
+       runs/261211012446_done_rtx_abl_augnone runs/261211024354_done_rtx_abl_scratch_e200
+
+# 4.4 conformal variants on the main run's logits (stages 5-6 only)
+base=runs/261210215346_done_colab_final
+for v in "done_colab_conf_marginal calibrate.grouping=marginal" \
+         "done_colab_conf_mondrian calibrate.grouping=mondrian_grade" \
+         "done_colab_conf_alpha05 calibrate.alpha=0.05" \
+         "done_colab_conf_alpha15 calibrate.alpha=0.15" \
+         "done_colab_conf_alpha20 calibrate.alpha=0.20"; do
+  set -- $v
+  uv run python -m thesis_final evaluate --logits-dir "$base" profile=gpu profile.sync.enabled=true \
+    run.name="$1" evaluate.n_boot=2000 "$2"
+done
+```
+
+### Step 5. By hand, 2026-12-11 morning: the scratch run vs the benchmark (recipe effect)
+
+```bash
+PYTHONPATH=$CMP_SRC $PY -m thesis_final compare --base runs/261211011646_done_colab_abl_scratch_e200
+PYTHONPATH=$CMP_SRC $PY -m thesis_final compare --base runs/261211024354_done_rtx_abl_scratch_e200
+```
+
+Output: `<scratch run>/compare/compare.{json,md}`. Now that PR #4 is merged, the same command on main is
+`uv run python -m thesis_final compare --base <run> [--vs <run> ...]`.
+
+### Step 6. By hand, 2026-12-11 evening: RTX conformal variants and the Colab figures
+
+```bash
+# 6.1 conformal variants on the RTX final logits (rtx_conf.sh, 22:18 to 22:23) -> runs/*_done_rtx_conf_*, synced
+base=runs/261210212642_done_rtx_final
+for v in "done_rtx_conf_marginal calibrate.grouping=marginal" \
+         "done_rtx_conf_mondrian calibrate.grouping=mondrian_grade" \
+         "done_rtx_conf_alpha05 calibrate.alpha=0.05" \
+         "done_rtx_conf_alpha15 calibrate.alpha=0.15" \
+         "done_rtx_conf_alpha20 calibrate.alpha=0.20"; do
+  set -- $v
+  uv run python -m thesis_final evaluate --logits-dir "$base" profile=gpu profile.sync.enabled=true \
+    run.name="$1" evaluate.n_boot=2000 "$2"
+done
+
+# 6.2 figures of the Colab-trained runs (not drawn on the VM, section 3) and their upload -> colab_figures.log
+for r in 261210215346_done_colab_final 261210224545_done_colab_abl_tau0 261210233405_done_colab_abl_augbase \
+         261211002233_done_colab_abl_augnone 261211011646_done_colab_abl_scratch_e200; do
+  .venv/bin/python -m thesis_final figures --run runs/$r
+  rclone --config "$RCLONE_CONF" copy runs/$r/figures "$THESIS_FINAL_REMOTE/runs/$r/figures"
+done
+```
+
+Each run got 9/9 figures (19 files with `keterangan.md`), the same set the RTX runs got on their own.
+
+### Progress and checks
+
+```bash
+tail -f runs/_launch_logs/rtx.log            # likewise colab_vm1.log, colab_vm2.log, postrun.log
+uv run python scripts/colab_ctl.py status     # Colab sessions and jobs
+rclone --config "$RCLONE_CONF" lsf --dirs-only "$THESIS_FINAL_REMOTE/runs" | grep _done_   # what is on the remote
+```
