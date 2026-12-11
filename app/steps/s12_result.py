@@ -7,7 +7,8 @@ import streamlit as st
 import text_id as T
 from components import clicked_value, hand_view
 from steps import Ctx
-from steps._out import outputs
+from steps._out import outputs, seed_result
+from ui import num
 
 
 def _on_click() -> None:
@@ -58,6 +59,19 @@ def render(ctx: Ctx) -> None:
                 st.markdown(T.S12_INSIDE)
             else:
                 st.markdown(T.S12_OUTSIDE)
+
+        st.markdown(f'**{T.S12_SEEDS}**')
+        lines = [f'| Seed | {T.S12_PRED} | {T.S12_PROB} | {T.S12_RANGE} |', '|---:|---:|---:|---:|']
+        for sd in ctx.run.seeds:
+            o = me if sd == ctx.seed else seed_result(ctx, sd)
+            if o is None:
+                continue
+            row = [str(sd), str(g[o.top1]), num(o.p[o.top1], 4), f'[{g[o.lo]}, {g[o.hi]}]']
+            if sd == ctx.seed:
+                row = [f'**{v}**' for v in row]
+            lines.append('| ' + ' | '.join(row) + ' |')
+        st.markdown('\n'.join(lines))
+        st.caption(T.S12_SEEDS_NOTE.format(n=len(ctx.run.seeds), s=ctx.seed))
 
     st.markdown(f'**{T.S12_HAND}**')
     lines = [f'| {T.S12_COL_JOINT} | {T.S12_PRED} | {T.S12_RANGE} | {T.S12_LABEL} |', '|---|---:|---:|---:|']

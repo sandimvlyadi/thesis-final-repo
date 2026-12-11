@@ -9,7 +9,7 @@ import text_id as T
 from components import slide_player
 from sim.forward import conv_window
 from steps import Ctx
-from steps._net import channel, network, pick, player_text, position, to_u8
+from steps._net import channel, network, pick, player_text, position, scale_note, to_u8
 from ui import formulas, get_pos, legend, num, tex
 
 BLOCK_KEY = 'sel_block'
@@ -101,6 +101,7 @@ def render(ctx: Ctx) -> None:
         ),
         on_pick=pick(f's7_play_{which}', 1),
     )
+    scale_note([(T.MAP_IN.format(c=front), inp[front]), (T.MAP_OUT.format(c=c), final)])
 
     c_in = b.inp.shape[0]
     at = (c, i, j)

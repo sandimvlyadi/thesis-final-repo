@@ -61,6 +61,14 @@ def to_u8(m: np.ndarray) -> np.ndarray:
     return np.round((m - lo) / (hi - lo) * 255).astype(np.uint8)
 
 
+def scale_note(maps: list[tuple[str, np.ndarray]], raw: str | None = None) -> None:
+    """Caption under min-max-scaled pictures: each map's own range, so grey levels are not read across maps."""
+    parts = ([raw] if raw else []) + [
+        T.MAP_RANGE.format(name=name, lo=num(float(m.min()), 4), hi=num(float(m.max()), 4)) for name, m in maps
+    ]
+    st.caption(T.MAP_SCALE.format(maps='; '.join(parts)))
+
+
 def scale_for(size: int, view: int = VIEW) -> int:
     return max(1, -(-view // size))
 

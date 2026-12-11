@@ -9,7 +9,7 @@ import text_id as T
 from components import slide_player
 from sim.forward import conv_window
 from steps import Ctx
-from steps._net import STEM_CHANNEL, channel, network, pick, player_text, position, size_formula, to_u8
+from steps._net import STEM_CHANNEL, channel, network, pick, player_text, position, scale_note, size_formula, to_u8
 from ui import formulas, get_pos, legend, num, tex
 
 
@@ -50,6 +50,7 @@ def render(ctx: Ctx) -> None:
         text=player_text(T.S4_PLAYER, S=size, P=pad, PS=size + 2 * pad, NCH=n_ch, O=n_out, C=c, K=k),
         on_pick=pick('s4_play', 1),
     )
+    scale_note([(T.MAP_OUT.format(c=c), tr.conv1[c])], raw=T.MAP_RAW_IN)
 
     y0, x0 = i * stride - pad, j * stride - pad
     win = conv_window(tr.x, w, i, j, stride, pad)  # [C_in, k, k], zeros where padded

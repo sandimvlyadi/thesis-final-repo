@@ -7,7 +7,7 @@ import streamlit as st
 import text_id as T
 from components import pixel_grid, value_grid
 from steps import Ctx
-from steps._net import AREA, STEM_CHANNEL, channel, network, pick, position, rows_of, scale_for, to_u8
+from steps._net import AREA, STEM_CHANNEL, channel, network, pick, position, rows_of, scale_for, scale_note, to_u8
 from ui import formulas, get_pos, legend, num, span, tex
 
 
@@ -37,6 +37,7 @@ def render(ctx: Ctx) -> None:
             st.markdown(f'**{title}**')
             pixel_grid(key, to_u8(m), scale_for(n), title, overlays=sel, on_pick=pick(key, g.jump),
                        hint=T.PICK_MAP_HINT, values=m)  # fmt: skip
+    scale_note([(T.S5_BEFORE_SHORT, tr.conv1[c]), (T.S5_AFTER_SHORT, tr.relu1[c])])
 
     r0, r1 = span(i, AREA, n)
     c0, c1 = span(j, AREA, n)
@@ -63,6 +64,9 @@ def render(ctx: Ctx) -> None:
     yv = float(tr.bn1[c, i, j])
     a = float(tr.relu1[c, i, j])
     eps_tex = f'{eps:.10f}'.rstrip('0').replace('.', '{,}')
+    mom = float(bn.momentum) if bn.momentum is not None else 0.1
+    pretrained = str(ctx.recipe.cfg.backbone.pretrained)
+    init = T.LG5_INIT_NONE if pretrained == 'none' else T.LG5_INIT_IMAGENET
     with formulas(T.S5_FORMULA.format(x=j, y=i, c=c), 's5_formula'):
         pos_items = position(g, y_in, x_in)
         st.latex(
@@ -75,8 +79,11 @@ def render(ctx: Ctx) -> None:
                 ('$x, y$', T.LG_XY.format(x=j, y=i)),
                 *pos_items,
                 ('$z$', T.LG5_Z.format(z=num(z, 4))),
-                (r'$\mu_c, \sigma_c^2$', T.LG5_STATS.format(mu=num(mu, 4), var=num(var, 6))),
-                (r'$\gamma_c, \beta_c$', T.LG5_AFFINE.format(g=num(gamma, 4), b=num(beta, 4))),
+                (
+                    r'$\mu_c, \sigma_c^2$',
+                    T.LG5_STATS.format(mu=num(mu, 4), var=num(var, 6), m=num(mom, 1), keep=num(1 - mom, 1)),
+                ),
+                (r'$\gamma_c, \beta_c$', T.LG5_AFFINE.format(g=num(gamma, 4), b=num(beta, 4), init=init)),
                 (r'$\varepsilon$', T.LG5_EPS.format(e=eps_tex.replace('{,}', ','))),
                 ('$t$', T.LG5_T),
                 ('$a$', T.LG5_A),

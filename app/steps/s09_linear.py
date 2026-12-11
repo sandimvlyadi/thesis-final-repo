@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import cv2
 import numpy as np
 import streamlit as st
@@ -10,7 +12,7 @@ import text_id as T
 from components import image_tiles
 from steps import Ctx
 from steps._net import network
-from steps._out import outputs
+from steps._out import Out, outputs
 from ui import formulas, legend, num, tex
 
 TOP = 8  # channels listed one by one in the contribution table
@@ -86,6 +88,8 @@ def render(ctx: Ctx) -> None:
         st.markdown('\n'.join(lines))
         st.caption(T.S9_OFFICIAL)
 
+    _logit_adjustment(ctx, out)
+
     with formulas(T.S9_FORMULA.format(g=g), 's9_formula'):
         st.latex(rf'z_k = \sum_{{c=0}}^{{{n - 1}}} \text{{GAP}}_c \cdot W_{{k,c}} + b_k')
         legend(
@@ -105,3 +109,48 @@ def render(ctx: Ctx) -> None:
             + r'\\'.join(rf'&\quad + {r}' for r in rows[1:])
             + rf' = {tex(float(prod.sum() + b[k]), 4)}\end{{aligned}}'
         )
+
+
+def _thousands(n: int) -> str:
+    """10045 -> 10.045 (Indonesian thousands separator)."""
+    return f'{n:,}'.replace(',', '.')
+
+
+def _logit_adjustment(ctx: Ctx, out: Out) -> None:
+    """Training-only note: the loss saw ``z + tau * ln(prior)``; inference uses ``z`` itself, as here."""
+    from thesis_final.train.core import logit_adjustment
+
+    tau = ctx.recipe.logit_adjust_tau
+    w = ctx.run.weights_run
+    path = w / f's{ctx.seed}' / 'train.json' if w else None
+    with formulas(T.S9_LA_TITLE, 's9_la'):
+        if tau <= 0:
+            st.markdown(T.S9_LA_OFF)
+            return
+        st.markdown(T.S9_LA_TEXT.format(t=num(tau, 1)))
+        if path is None or not path.is_file():
+            return
+        counts = np.asarray(json.loads(path.read_text())['train_class_counts'], dtype=np.int64)
+        offset = logit_adjustment(counts, tau).numpy()
+        total = int(counts.sum())
+        lines = [f'| {T.S9_GRADE} | {T.S9_LA_N} | π | τ · ln π |', '|---|---:|---:|---:|']
+        for c in range(len(out.classes)):
+            pi = num(counts[c] / total, 4)
+            lines.append(f'| {out.grade(c)} | {_thousands(int(counts[c]))} | {pi} | {num(float(offset[c]), 3)} |')
+        lines.append(f'| {T.S9_LA_TOTAL} | {_thousands(total)} | 1 | |')
+        st.markdown('\n'.join(lines))
+        st.latex(
+            r'\text{training: } \mathcal{L} = \text{CE}\big(z + \tau \ln \pi,\; y\big)'
+            r'\qquad \text{inference (langkah ini): } z'
+        )
+        legend(
+            [
+                (r'$\mathcal{L}$', T.LG9_LA_L),
+                ('CE', T.LG9_LA_CE),
+                ('$z$', T.LG9_LA_Z),
+                (r'$\tau$', T.LG9_LA_TAU.format(t=num(tau, 1))),
+                (r'$\pi$', T.LG9_LA_PI.format(n=_thousands(total), s=ctx.seed)),
+                ('$y$', T.LG9_LA_Y),
+            ]
+        )
+        st.markdown(T.S9_LA_EFFECT)

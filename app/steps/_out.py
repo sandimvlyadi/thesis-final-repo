@@ -83,3 +83,17 @@ def outputs(ctx: Ctx) -> Out | None:
         return None
     out.me = me
     return out
+
+
+def seed_result(ctx: Ctx, seed: int) -> Official | None:
+    """The selected joint's official numbers under another seed of the same run (its own logits and calibration)."""
+    if not ctx.run.weights_run:
+        return None
+    stored = _stored(str(ctx.run.weights_run), seed, ctx.split)
+    if stored is None:
+        return None
+    i = find(stored, ctx.hand.case, ctx.joint)
+    if i is None:
+        return None
+    cal = _calibration(str(ctx.run.path), seed, tuple(ctx.s.classes))
+    return official(stored['logits'][i], cal, int(stored['labels'][i]))
