@@ -116,8 +116,8 @@ Progress: `tail -f runs/_launch_logs/rtx.log` (likewise for the others);
 
 1. DONE: read `postrun_checks.md` (all 10 runs complete, GPUs as expected, both finals bit-identical).
 2. Summarise the tables for Bab IV and the appendix from `compare.md`, `results.json` and the conformal variants.
-3. DONE: PR #4 (`compare`) merged; PR #5 (figures backend on Colab) and PR #6 (`colab_ctl.py` fix + this
-   runbook) opened, each with a regression test.
+3. DONE: PR #4 (`compare`), PR #5 (figures backend on Colab) and PR #6 (`colab_ctl.py` fix + this runbook)
+   merged; #5 and #6 each come with a regression test.
 4. DONE: README results section points to `done_colab_final` (the numbers were already the same) and gives the RTX
    replication.
 5. DONE: conformal variants on the RTX final run (`done_rtx_conf_*`) and the figures of the Colab-trained runs.
