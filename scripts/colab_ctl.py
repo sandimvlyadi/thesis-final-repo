@@ -383,7 +383,11 @@ def _follow(session: str, job: str, params: dict | None, ka: KeepAlive | None = 
     first = True
     while True:
         rc, out = exec_py(session, _poller(job, params if first else None, POLL), POLL + 30, check=False, quiet=True)
-        first = False
+        # Keep sending the job parameters until one call has run on the VM: a first call that fails (e.g. a hung
+        # `colab exec`) must not turn into "job does not exist". Safe to repeat: the VM starts the runner only
+        # while its PID file is missing.
+        if rc == 0 or '[vm] job' in out or '__JOB_DONE_RC_' in out:
+            first = False
         if '__JOB_DONE_RC_' in out:
             sys.stdout.write(out)
             code = int(out.split('__JOB_DONE_RC_')[1].split('__')[0] or 1)

@@ -28,7 +28,8 @@ folder is never overwritten; `run.resume=<folder>` continues an interrupted run 
 ## Results
 
 Default configuration, RAM-H1200 BE test split (4,272 joints), mean of 3 seeds, trained on Google Colab
-(NVIDIA L4):
+(NVIDIA L4). Run `runs/261210215346_done_colab_final`, the main run of the final rerun; its ablations,
+comparisons and conformal variants, and every command run, are in [RUNBOOK.md](RUNBOOK.md).
 
 | Metric | Value |
 |---|---:|
@@ -74,7 +75,9 @@ The coverage guarantee holds per group, not per grade. On the test split, grade 
 With the default grouping no threshold equals 1, so the result does not depend on `calibrate.score_tol`
 (see [Reproducibility](#reproducibility)).
 
-Re-running the default training on the same GPU type reproduces these numbers bit for bit.
+Re-running the default training on the same GPU type reproduces these numbers bit for bit. On another GPU the
+numbers differ slightly: the same recipe on an RTX 3060 (`runs/261210212642_done_rtx_final`) gives BACC4 0.5229,
+QWK 0.5350, and 96.00% / 94.89% conformal coverage (marginal / grade ≥ 2).
 
 ## Workflow from start to finish
 
