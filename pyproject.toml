@@ -40,6 +40,12 @@ dev = ["pytest>=8"]
 [project.scripts]
 thesis-final = "thesis_final.cli:main"
 
+[project.optional-dependencies]
+app = [
+    "openpyxl==3.1.5",
+    "streamlit==1.68.0",
+]
+
 # PyTorch: CPU wheels from PyPI on macOS, CUDA 13.0 wheels on Linux.
 [tool.uv.sources]
 torch = [{ index = "pytorch-cu130", marker = "sys_platform == 'linux'" }]
@@ -62,6 +68,7 @@ packages = ["src/thesis_final"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["app"]  # the simulation app imports its modules from app/ (tests/app)
 filterwarnings = [
     # ShiftScaleRotate is kept on purpose: switching to Affine would change the augmentation stream.
     "ignore:ShiftScaleRotate is a special case of Affine:UserWarning",
@@ -85,7 +92,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.isort]
-known-first-party = ["thesis_final"]
+known-first-party = ["thesis_final", "sim", "components", "settings", "steps", "text_id", "ui"]
 known-local-folder = ["conftest"]
 
 [tool.ruff.lint.per-file-ignores]
