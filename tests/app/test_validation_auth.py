@@ -6,6 +6,8 @@ import sqlite3
 
 import pytest
 
+pytest.importorskip('bcrypt')  # the app extra; CI runs without it
+
 from validation import auth
 from validation.store import Store
 
