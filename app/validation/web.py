@@ -13,8 +13,8 @@ from pathlib import Path
 import streamlit as st
 
 from settings import Settings
-from sim.catalog import PatientEntry
 from validation import auth, practice
+from validation.hands import HandRow, hand_rows, practice_row  # noqa: F401 (used by the pages as web.*)
 from validation.model_outputs import ModelOutputs
 from validation.priority import verify
 from validation.store import Store
@@ -136,44 +136,8 @@ def current_user(s: Settings, st_: Store | None) -> dict | None:
     return auth.session_user(st_, session_token())
 
 
-@dataclass(frozen=True)
-class HandRow:
-    rank: int  # the patient's rank in the priority list
-    tier: str
-    case: str
-    patient: str
-    visit: str
-    date: str
-    side: str
-
-
-def hand_rows(doc: dict, patients: dict[str, PatientEntry]) -> list[HandRow]:
-    """Every hand of the split with its priority tier, in priority order (then date, then side)."""
-    tier_of: dict[str, tuple[int, str]] = {}
-    for e in doc['entries']:
-        for case in e['cases']:
-            tier_of[case] = (e['rank'], e['tier'])
-    rows = []
-    for p in patients.values():
-        for v in p.visits.values():
-            for side, h in v.hands.items():
-                rank, tier = tier_of.get(h.case, (10_000, 'other'))
-                rows.append(HandRow(rank, tier, h.case, p.patient, v.visit, v.date, side))
-    return sorted(rows, key=lambda r: (r.rank, r.date, r.side))
-
-
 def consent_text(version: str = CONSENT_VERSION) -> str:
     return (REPO / 'app' / 'consent' / f'{version}.md').read_text(encoding='utf-8')
-
-
-def practice_row(doc: dict, patients: dict[str, PatientEntry]) -> HandRow:
-    """The practice hand as a row of the list (validation split, tier ``practice``)."""
-    p = patients[doc['patient']]
-    for v in p.visits.values():
-        for side, h in v.hands.items():
-            if h.case == doc['case']:
-                return HandRow(0, 'practice', h.case, p.patient, v.visit, v.date, side)
-    raise KeyError(doc['case'])
 
 
 DEMO_DIR = Path(tempfile.gettempdir()) / 'svdh-demo'

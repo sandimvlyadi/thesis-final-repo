@@ -3,6 +3,9 @@ without names, experts numbered, a profession only where the expert agreed (prot
 
 from __future__ import annotations
 
+import hashlib
+import json
+import time
 from datetime import datetime
 
 import pandas as pd
@@ -10,7 +13,7 @@ import streamlit as st
 
 import text_val as T
 from ui import fmt_date, settings, split_index
-from validation import progress, web
+from validation import export, progress, web
 
 S = settings()
 F = web.files(S)
@@ -106,3 +109,23 @@ if FULL:
         hide_index=True,
         width='stretch',
     )
+
+if FULL:
+    st.subheader(T.DASH_EXPORT)
+    st.caption(T.DASH_EXPORT_NOTE)
+    if st.button(T.EXPORT_PREPARE):
+        extra = {
+            'exported_by': 'dashboard',
+            'export_commit': web.app_commit(),
+            'practice_digest': web.practice_doc(str(F.practice))['digest'],
+        }
+        files = export.build(DB, DOC, extra, S.joints)
+        manifest = json.loads(files['manifest.json'])
+        data = export.to_zip(files)
+        DB.log(USER['id'], 'export', payload={'sha256': hashlib.sha256(data).hexdigest(), **manifest['counts']})
+        st.session_state['v_export'] = (export.file_name(time.time(), manifest['simulated']), data, manifest)
+    if 'v_export' in st.session_state:
+        name, data, manifest = st.session_state['v_export']
+        c = manifest['counts']
+        st.caption(T.EXPORT_SUMMARY.format(experts=c['experts'], hands=c['hands'], rows=c['phase1_rows']))
+        st.download_button(T.EXPORT_DOWNLOAD.format(name=name), data, file_name=name, mime='application/zip')

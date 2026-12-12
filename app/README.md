@@ -120,6 +120,60 @@ protocol version, the app commit, the model run, seed and weights hash, and the 
 For local work, `THESIS_APP_DEV_USER` replaces the login with a trial superadmin of that name, whose answers are
 left out of the analysis. Without the study files it opens the simulation alone. Never set it on a server.
 
+### Export and analysis
+
+The superadmin exports the study data from the dashboard ("Ekspor data"), or on the server with
+`scripts/export_validation.py`. The export is one zip: CSV files and a `manifest.json` with the versions, the
+priority tiers, counts and the SHA-256 of every file. Only expert accounts and study hands go in, by pseudonym
+(A01, ...). Superadmin trial hands, the practice hand, names and dataset labels stay out.
+
+| File | Content |
+|---|---|
+| `experts.csv` | pseudonym, profession, years of experience, SvdH familiarity, consent version and time |
+| `hands.csv` | every hand an expert opened: tier, status, start, phase-1 and finish times, free note |
+| `phase1.csv` | per expert and joint: blind score (empty = not gradable), confidence, and the model snapshot taken at submit |
+| `phase2.csv` | per expert and joint past phase 1: differs, keep or revise, revised score, range judgement, CAM rating |
+| `timing_hands.csv`, `timing_joints.csv` | active and idle time per hand and phase, and per joint, at idle thresholds 60, 120 and 300 s |
+| `events.csv` | the raw event log of those hands |
+| `contexts.csv` | protocol version, app commit, model run, seed, weights hash and priority digest |
+
+```bash
+uv run --extra app python scripts/export_validation.py [DB] [--out FILE.zip]
+uv run --extra app python scripts/analyze_validation.py FILE.zip [--out DIR] [--margin 0.10] [--n-boot 2000]
+```
+
+`analyze_validation.py` joins the dataset labels of the test split and writes `laporan.md` (Indonesian),
+`hasil.json`, `konsensus.csv` and `per_ahli.csv`. It follows the protocol's analysis plan
+(`validation/analysis.py`):
+
+- Blind scores count once phase 1 is submitted; phase-2 answers only from finished hands. Grades 3–5 are merged
+  (five separate grades as a sensitivity analysis); "not gradable" joints are left out and counted.
+- Consensus of a joint: the median of the experts' blind scores, the lower middle value for an even count.
+- Primary analysis on Priority 1: Krippendorff's α (ordinal, written in-house and checked against Krippendorff's
+  published example), mean pairwise expert QWK, mean model–expert QWK, and their difference with a 95% bootstrap CI
+  (2,000 draws) against −margin. Priority 1 is one patient, so the bootstrap resamples joints; a per-patient
+  bootstrap is added when at least 5 patients of Priority 1 and 2 were scored by every one of those experts.
+- With fewer than 2 experts on Priority 1 the primary analysis is not computed. An exploratory version over every
+  joint graded by two or more experts, any tier, is always reported.
+- Secondary analyses (label vs consensus, coverage, triage, revisions, CAM, time) are reported apart for Priority 1
+  and for the other hands.
+
+### Simulated data
+
+`scripts/simulate_validation.py` fills four databases with made-up experts, to see what the export and the analysis
+give when experts fill in more or less of the list: `penuh` (all of Priority 1 and 2), `hanya_p1`, `hanya_p2` and
+`campuran` (random, with unfinished hands and an expert who stopped after the practice hand). Each expert answers a
+given hand the same way in every scenario, so the scenarios differ only in which hands were done.
+
+```bash
+uv run --extra app python scripts/simulate_validation.py [--out DIR] [--force]
+```
+
+Each `DIR/<scenario>/` (default `<runs root>/validation-sim`) holds `validation.sqlite`, links to the study files,
+`ekspor.zip` and `analisis/laporan.md`; `DIR/perbandingan.md` compares the four. The contexts carry the app commit
+`simulasi`, so the export is marked `simulated` and the report says so on top. The script refuses the real
+validation folder. To look at a scenario in the app, start it with `THESIS_APP_VALIDATION_DIR=DIR/<scenario>`.
+
 ## Settings
 
 It reads the same data and run folders as the pipeline (profile `local`, see `.env.example`):
@@ -158,8 +212,10 @@ tests are skipped.
 The validation tests cover the priority list, the store's locking rules, the timing, the activity endpoint, the
 model-output file, login, sessions, lockout and password changes on synthetic data; with the study files present
 they also score and review a whole hand on the expert page, check the consent and practice-hand gates, the dashboard
-with and without names, account creation, and that the demo flow never writes to the study database, all in a
-temporary validation folder.
+with and without names, the export button, account creation, and that the demo flow never writes to the study
+database, all in a temporary validation folder. The export and analysis tests run the simulation on synthetic hands
+(no dataset needed): what the export leaves out, the hash check, each scenario's analysis, and the statistics
+against scikit-learn and Krippendorff's published example.
 
 ## Layout
 
@@ -169,7 +225,7 @@ temporary validation folder.
 - `pages/expert.py`: the expert validation page; `pages/consent.py`, `password.py`, `dashboard.py`,
   `accounts.py`: consent and profile, password change, progress, account management.
 - `validation/`: priority list, practice hand, store, login and sessions (`auth.py`, `login_page.py`), model
-  outputs, timing, progress, activity signals.
+  outputs, timing, progress, activity signals, export, analysis and its report, simulated data.
 - `consent/`: the consent text, one Markdown file per version.
 - `steps/`: one module per step, each with `render(ctx)`; `_net.py` and `_out.py` hold what steps 4–8 and 9–12
   share.

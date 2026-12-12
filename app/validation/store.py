@@ -417,6 +417,9 @@ class Store:
             )
             return int(cur.lastrowid)
 
+    def context(self, context_id: int) -> dict | None:
+        return self._row('SELECT * FROM contexts WHERE id = ?', (context_id,))
+
     def start_hand(
         self,
         user_id: int,

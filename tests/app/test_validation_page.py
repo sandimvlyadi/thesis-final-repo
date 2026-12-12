@@ -217,6 +217,10 @@ def test_accounts_dashboard_and_demo_view(vdir, monkeypatch):
     experts = at.dataframe[0].value
     assert list(experts['Ahli']) == ['A01'] and list(experts['Nama']) == ['Dr. Rahasia']
     assert list(experts['Profesi']) == ['Reumatolog']
+    _button(at, 'Siapkan ekspor').click().run()  # superadmin only: the export of the study database
+    assert not at.exception
+    assert any(c.value.startswith('1 ahli, 0 tangan') for c in at.caption)
+    assert [e['kind'] for e in db.events() if e['kind'] == 'export'] == ['export']
 
     demo = db.create_user('demo', 'Demo', '!', 'demo')
     monkeypatch.delenv('THESIS_APP_DEV_USER')
@@ -227,6 +231,7 @@ def test_accounts_dashboard_and_demo_view(vdir, monkeypatch):
     assert list(experts['Ahli']) == ['Ahli 1'] and 'Nama' not in experts and list(experts['Profesi']) == ['–']
     shown = ' '.join(str(v) for df in (d.value for d in at.dataframe) for v in df.to_numpy().ravel())
     assert 'Rahasia' not in shown and 'ahli.satu' not in shown
+    assert not [b for b in at.button if b.label == 'Siapkan ekspor']
     assert not _page('accounts.py').run().title  # demo accounts cannot manage accounts
 
 
