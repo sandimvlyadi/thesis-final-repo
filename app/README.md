@@ -182,7 +182,7 @@ The server runs the app in Docker behind the server's nginx, from branch `main`:
 |---|---|
 | `Dockerfile` | Python 3.13, the versions of `uv.lock`, but CPU wheels of torch and torchvision; the app commit is passed in as `THESIS_APP_COMMIT` (the image holds no `.git`) |
 | `compose.yaml` | one service on `127.0.0.1:8601`, `restart: unless-stopped`, HTTPS cookie, toolbar hidden; `$SVDH_HOME/{data,runs,validation,backups}` as bind mounts |
-| `deploy/nginx-thesis.conf` | the nginx site (websocket upgrade, `Host` kept for the login's origin check); certbot adds HTTPS |
+| `deploy/nginx-thesis.site` | the nginx site (websocket upgrade, `Host` kept for the login's origin check); certbot adds HTTPS |
 | `deploy/update.sh` | backup, fast-forward to `origin/main`, rebuild, restart; the database is kept |
 | `deploy/backup.sh` | daily cron: `scripts/backup_validation.py` (SQLite online backup, integrity check, gzip, 30 days) and rclone to Google Drive |
 

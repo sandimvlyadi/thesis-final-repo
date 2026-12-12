@@ -1,0 +1,24 @@
+# nginx site for the app: copy to /etc/nginx/sites-available/, link into sites-enabled, then
+# `sudo certbot --nginx -d thesis.smdev-staging.web.id` adds HTTPS and the redirect from HTTP.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name thesis.smdev-staging.web.id;
+
+    client_max_body_size 1m;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy same-origin always;
+
+    location / {
+        proxy_pass http://127.0.0.1:8601;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;     # Streamlit talks over a websocket
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;                # the login form checks Origin against Host
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 86400;
+        proxy_buffering off;
+    }
+}
