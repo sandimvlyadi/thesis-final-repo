@@ -92,7 +92,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.isort]
-known-first-party = ["thesis_final", "sim", "components", "settings", "steps", "text_id", "ui"]
+known-first-party = ["thesis_final", "sim", "components", "settings", "steps", "text_id", "text_val", "ui", "validation"]
 known-local-folder = ["conftest"]
 
 [tool.ruff.lint.per-file-ignores]

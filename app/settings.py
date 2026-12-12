@@ -17,14 +17,19 @@ class Settings:
     joints: tuple[str, ...]
     classes: tuple[int, ...]
     default_run: str | None  # THESIS_APP_DEFAULT_RUN: run folder name selected first
+    validation_dir: Path  # THESIS_APP_VALIDATION_DIR: priority list, model outputs and database (not in git)
+    dev_user: str | None  # THESIS_APP_DEV_USER: local trial account used without login (never set on the server)
 
 
 def load_settings() -> Settings:
     cfg = compose(['profile=local'])
+    runs_root = expand_path(os.environ.get('THESIS_APP_RUNS_ROOT') or cfg.profile.runs_root)
     return Settings(
         be_root=expand_path(cfg.profile.data_root),
-        runs_root=expand_path(os.environ.get('THESIS_APP_RUNS_ROOT') or cfg.profile.runs_root),
+        runs_root=runs_root,
         joints=tuple(cfg.data.joints),
         classes=tuple(int(c) for c in cfg.data.classes),
         default_run=os.environ.get('THESIS_APP_DEFAULT_RUN') or None,
+        validation_dir=expand_path(os.environ.get('THESIS_APP_VALIDATION_DIR') or str(runs_root / 'validation')),
+        dev_user=os.environ.get('THESIS_APP_DEV_USER') or None,
     )
