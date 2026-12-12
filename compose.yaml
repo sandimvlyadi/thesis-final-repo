@@ -1,0 +1,36 @@
+# Server deployment of the app (see app/README.md "Deploy"). SVDH_HOME holds data/, runs/, validation/ and backups/;
+# APP_COMMIT is set by deploy/update.sh. Bind mounts only: the server's docker cleanup prunes unused volumes.
+name: svdh
+services:
+  app:
+    build:
+      context: .
+      args:
+        APP_COMMIT: ${APP_COMMIT:-unknown}
+    image: svdh-app:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8601:8601"
+    environment:
+      RAM_H1200_ROOT: /data/RAM-H1200-v1/SvdH_Scoring/SvdH_BE_Scoring
+      THESIS_APP_RUNS_ROOT: /runs
+      THESIS_APP_VALIDATION_DIR: /validation
+      THESIS_APP_DEFAULT_RUN: 261210212642_done_rtx_final
+      THESIS_APP_COOKIE_SECURE: "1"
+      STREAMLIT_SERVER_PORT: "8601"
+      STREAMLIT_SERVER_ADDRESS: 0.0.0.0
+      STREAMLIT_SERVER_HEADLESS: "true"
+      STREAMLIT_SERVER_FILE_WATCHER_TYPE: none
+      STREAMLIT_BROWSER_GATHER_USAGE_STATS: "false"
+      STREAMLIT_CLIENT_TOOLBAR_MODE: minimal
+    volumes:
+      - ${SVDH_HOME:?set SVDH_HOME}/data:/data:ro
+      - ${SVDH_HOME}/runs:/runs:ro
+      - ${SVDH_HOME}/validation:/validation
+      - ${SVDH_HOME}/backups:/backups
+    mem_limit: 3g
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

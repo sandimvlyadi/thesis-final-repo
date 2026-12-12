@@ -45,7 +45,7 @@ def vdir(tmp_path, monkeypatch):
 
 
 def _app() -> AppTest:
-    return AppTest.from_file(str(REPO / 'app' / 'pages' / 'expert.py'), default_timeout=180)
+    return AppTest.from_file(str(REPO / 'app' / 'views' / 'expert.py'), default_timeout=180)
 
 
 def _button(at: AppTest, label: str):
@@ -195,7 +195,7 @@ def test_expert_needs_consent_then_the_practice_hand(vdir, monkeypatch):
 
 
 def _page(name: str) -> AppTest:
-    return AppTest.from_file(str(REPO / 'app' / 'pages' / name), default_timeout=180)
+    return AppTest.from_file(str(REPO / 'app' / 'views' / name), default_timeout=180)
 
 
 @needs_files
@@ -269,4 +269,9 @@ def test_experts_have_no_simulation_page(vdir, monkeypatch):
     assert not at.exception
     assert at.title[0].value == 'Daftar pasien'
     with pytest.raises(ValueError, match='Could not find a navigation page'):  # not in the expert's navigation
-        at.switch_page('pages/simulation.py')
+        at.switch_page('views/simulation.py')
+
+
+def test_no_pages_folder_next_to_the_entry_point():
+    # Streamlit's v1 multipage mode switches on for a pages/ folder and breaks deep links after a server start
+    assert not (REPO / 'app' / 'pages').exists()

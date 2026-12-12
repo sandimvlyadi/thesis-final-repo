@@ -22,8 +22,16 @@ class Settings:
     cookie_secure: bool  # THESIS_APP_COOKIE_SECURE=1: login cookie only over HTTPS (set on the server)
 
 
+class SettingsError(ValueError):
+    pass
+
+
 def load_settings() -> Settings:
     cfg = compose(['profile=local'])
+    secure = os.environ.get('THESIS_APP_COOKIE_SECURE', '') not in ('', '0', 'false')
+    if os.environ.get('THESIS_APP_DEV_USER') and secure:
+        # HTTPS cookies mean a server; the trial account without login must never run there
+        raise SettingsError('THESIS_APP_DEV_USER is set together with THESIS_APP_COOKIE_SECURE: refusing to start')
     runs_root = expand_path(os.environ.get('THESIS_APP_RUNS_ROOT') or cfg.profile.runs_root)
     return Settings(
         be_root=expand_path(cfg.profile.data_root),
@@ -33,5 +41,5 @@ def load_settings() -> Settings:
         default_run=os.environ.get('THESIS_APP_DEFAULT_RUN') or None,
         validation_dir=expand_path(os.environ.get('THESIS_APP_VALIDATION_DIR') or str(runs_root / 'validation')),
         dev_user=os.environ.get('THESIS_APP_DEV_USER') or None,
-        cookie_secure=os.environ.get('THESIS_APP_COOKIE_SECURE', '') not in ('', '0', 'false'),
+        cookie_secure=secure,
     )

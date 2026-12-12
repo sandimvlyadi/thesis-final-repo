@@ -174,6 +174,32 @@ Each `DIR/<scenario>/` (default `<runs root>/validation-sim`) holds `validation.
 `simulasi`, so the export is marked `simulated` and the report says so on top. The script refuses the real
 validation folder. To look at a scenario in the app, start it with `THESIS_APP_VALIDATION_DIR=DIR/<scenario>`.
 
+## Deploy
+
+The server runs the app in Docker behind the server's nginx, from branch `main`:
+
+| File | Role |
+|---|---|
+| `Dockerfile` | Python 3.13, the versions of `uv.lock`, but CPU wheels of torch and torchvision; the app commit is passed in as `THESIS_APP_COMMIT` (the image holds no `.git`) |
+| `compose.yaml` | one service on `127.0.0.1:8601`, `restart: unless-stopped`, HTTPS cookie, toolbar hidden; `$SVDH_HOME/{data,runs,validation,backups}` as bind mounts |
+| `deploy/nginx-thesis.conf` | the nginx site (websocket upgrade, `Host` kept for the login's origin check); certbot adds HTTPS |
+| `deploy/update.sh` | backup, fast-forward to `origin/main`, rebuild, restart; the database is kept |
+| `deploy/backup.sh` | daily cron: `scripts/backup_validation.py` (SQLite online backup, integrity check, gzip, 30 days) and rclone to Google Drive |
+
+Layout on the server (`SVDH_HOME=~/svdh`): `repo/` (a clone of this repository), `data/RAM-H1200-v1/` (test and
+val of `SvdH_BE_Scoring` and `Segmentation`, `Metadata.xlsx`), `runs/261210212642_done_rtx_final/`, `validation/`
+(the four study files and `validation.sqlite`) and `backups/`.
+
+```bash
+cd ~/svdh/repo && deploy/update.sh                                  # first start and every update
+docker compose exec app python scripts/create_user.py NAME "Name" --role superadmin   # the first account
+```
+
+`THESIS_APP_DEV_USER` together with `THESIS_APP_COOKIE_SECURE` stops the app at start, so the trial account without
+login cannot run on the server. The page scripts live in `views/`, not `pages/`: a `pages/` folder next to the
+entry point makes Streamlit treat the first run after a start as a v1 multipage app, which showed a "Page not
+found" toast for deep links such as `/validasi`.
+
 ## Settings
 
 It reads the same data and run folders as the pipeline (profile `local`, see `.env.example`):
@@ -221,8 +247,8 @@ against scikit-learn and Krippendorff's published example.
 
 - `server.py`: entry point with the login, logout and activity routes; `streamlit_app.py`: page navigation per
   role.
-- `pages/simulation.py`: the simulation page (sidebar selection, then the steps in order).
-- `pages/expert.py`: the expert validation page; `pages/consent.py`, `password.py`, `dashboard.py`,
+- `views/simulation.py`: the simulation page (sidebar selection, then the steps in order).
+- `views/expert.py`: the expert validation page; `views/consent.py`, `password.py`, `dashboard.py`,
   `accounts.py`: consent and profile, password change, progress, account management.
 - `validation/`: priority list, practice hand, store, login and sessions (`auth.py`, `login_page.py`), model
   outputs, timing, progress, activity signals, export, analysis and its report, simulated data.

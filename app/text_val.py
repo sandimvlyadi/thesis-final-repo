@@ -38,6 +38,10 @@ DEMO_NOTE = (
 )
 NAV_VAL_DEMO = 'Contoh alur validasi'
 
+FOOTER = (
+    'Alat riset, bukan alat diagnosis klinis. Citra: RAM-H1200 v1 (CC BY-NC-SA 4.0), hanya untuk riset non-komersial.'
+)
+
 # dashboard and accounts
 NAV_DASH = 'Dashboard'
 NAV_ACCOUNTS = 'Akun'

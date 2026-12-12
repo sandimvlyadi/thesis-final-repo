@@ -1,0 +1,15 @@
+.git
+.venv
+.env
+.env.*
+!.env.example
+.claude
+data
+runs
+**/__pycache__
+.pytest_cache
+.ruff_cache
+*.pt
+*.npz
+*.sqlite*
+deploy/*.local

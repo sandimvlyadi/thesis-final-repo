@@ -22,13 +22,15 @@ F = web.files(S)
 DB = web.store(str(F.db)) if F.ready else None
 USER = web.current_user(S, DB)
 
-SIM = st.Page('pages/simulation.py', title=T.NAV_SIM, icon=':material/biotech:')
-VAL = st.Page('pages/expert.py', title=T.NAV_VAL, icon=':material/fact_check:', url_path='validasi')
-VAL_DEMO = st.Page('pages/expert.py', title=T.NAV_VAL_DEMO, icon=':material/fact_check:', url_path='validasi')
-PASSWORD = st.Page('pages/password.py', title=T.NAV_PASSWORD, icon=':material/password:', url_path='password')
-DASH = st.Page('pages/dashboard.py', title=T.NAV_DASH, icon=':material/monitoring:', url_path='dashboard')
-ACCOUNTS = st.Page('pages/accounts.py', title=T.NAV_ACCOUNTS, icon=':material/group:', url_path='akun')
-CONSENT = st.Page('pages/consent.py', title=T.NAV_CONSENT, icon=':material/assignment:', url_path='persetujuan')
+# The page scripts live in views/, not pages/: with a pages/ folder next to this file Streamlit treats the first run
+# after a server start as a v1 multipage app and shows a "Page not found" toast for deep links such as /validasi.
+SIM = st.Page('views/simulation.py', title=T.NAV_SIM, icon=':material/biotech:')
+VAL = st.Page('views/expert.py', title=T.NAV_VAL, icon=':material/fact_check:', url_path='validasi')
+VAL_DEMO = st.Page('views/expert.py', title=T.NAV_VAL_DEMO, icon=':material/fact_check:', url_path='validasi')
+PASSWORD = st.Page('views/password.py', title=T.NAV_PASSWORD, icon=':material/password:', url_path='password')
+DASH = st.Page('views/dashboard.py', title=T.NAV_DASH, icon=':material/monitoring:', url_path='dashboard')
+ACCOUNTS = st.Page('views/accounts.py', title=T.NAV_ACCOUNTS, icon=':material/group:', url_path='akun')
+CONSENT = st.Page('views/consent.py', title=T.NAV_CONSENT, icon=':material/assignment:', url_path='persetujuan')
 
 
 def to_login() -> None:
@@ -72,4 +74,5 @@ if USER is None:
 else:
     page = st.navigation(pages(USER))
     account_box(USER)
+    st.sidebar.caption(T.FOOTER)
 page.run()

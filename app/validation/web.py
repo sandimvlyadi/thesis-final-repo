@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import tempfile
 import time
@@ -82,7 +83,10 @@ def practice_doc(path: str) -> dict:
 
 @st.cache_resource(show_spinner=False)
 def app_commit() -> str:
-    """Short git commit of the running code, with ``+dirty`` when the tree has local changes."""
+    """Short git commit of the running code, with ``+dirty`` when the tree has local changes. In a container
+    without ``.git``, the commit the image was built from (``THESIS_APP_COMMIT``)."""
+    if os.environ.get('THESIS_APP_COMMIT'):
+        return os.environ['THESIS_APP_COMMIT']
     try:
         head = subprocess.run(
             ['git', 'rev-parse', '--short=12', 'HEAD'], cwd=REPO, capture_output=True, text=True, check=True
