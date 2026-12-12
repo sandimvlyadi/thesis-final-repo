@@ -28,4 +28,3 @@ class Ctx:
     roi: np.ndarray  # uint8, as stored
     recipe: Recipe
     roi_in: np.ndarray  # uint8 after resizing (the model's image input)
-    show_labels: bool = True  # False for experts: dataset labels stay hidden (protocol)

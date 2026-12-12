@@ -193,15 +193,6 @@ def test_expert_needs_consent_then_the_practice_hand(vdir, monkeypatch):
     at.run()
     assert any('Prioritas 1' in m.value for m in at.markdown if m.value.startswith('### '))
 
-    # the simulation now opens, for the finished practice hand only, with the locked model and no dataset labels
-    sim = AppTest.from_file(str(REPO / 'app' / 'pages' / 'simulation.py'), default_timeout=300).run()
-    assert not sim.exception, [e.value for e in sim.exception]
-    assert sim.selectbox(key='sel_run').options == [web.MODEL_RUN]
-    assert sim.selectbox(key='sel_seed').options == [str(web.MODEL_SEED)]
-    assert sim.selectbox(key='sel_split').value == 'val'
-    assert sim.session_state['sel_patient'] == web.practice_doc(str(F.practice))['patient']
-    assert all(m.label != 'Label dataset' for m in sim.metric)
-
 
 def _page(name: str) -> AppTest:
     return AppTest.from_file(str(REPO / 'app' / 'pages' / name), default_timeout=180)
@@ -260,3 +251,17 @@ def test_demo_flow_never_reaches_the_study_database(vdir, monkeypatch, tmp_path)
     scratch = Store(temp)
     (hand,) = scratch.hands(scratch.user_by_name('contoh')['id'])
     assert hand['case_name'] == p1
+
+
+@needs_files
+def test_experts_have_no_simulation_page(vdir, monkeypatch):
+    monkeypatch.delenv('THESIS_APP_DEV_USER')
+    db = Store(vdir / 'validation.sqlite')
+    uid = db.create_user('ahli', 'Ahli', '!', 'expert')
+    db.save_profile(uid, 'radiolog', 5, 3, web.CONSENT_VERSION, False)
+    monkeypatch.setattr(web, 'current_user', lambda s, st_: st_.user(uid))
+    at = AppTest.from_file(str(REPO / 'app' / 'streamlit_app.py'), default_timeout=180).run()
+    assert not at.exception
+    assert at.title[0].value == 'Daftar pasien'
+    with pytest.raises(ValueError, match='Could not find a navigation page'):  # not in the expert's navigation
+        at.switch_page('pages/simulation.py')

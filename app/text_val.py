@@ -32,11 +32,6 @@ PW_ERRORS = {
 }
 PW_DONE = 'Password sudah diganti.'
 
-SIM_EXPERT_EMPTY = (
-    'Simulasi menampilkan keluaran model, jadi untuk ahli hanya terbuka bagi tangan yang sudah selesai Anda nilai, '
-    'termasuk tangan latihan. Selesaikan satu tangan dulu.'
-)
-
 DEMO_NOTE = (
     'Akun demo: contoh alur penilaian ahli. Jawaban hanya tersimpan sementara untuk sesi browser ini dan tidak '
     'masuk ke data penelitian.'

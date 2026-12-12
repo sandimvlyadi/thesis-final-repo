@@ -31,7 +31,7 @@ sessions.
 | Role | Pages |
 |---|---|
 | Superadmin | everything: simulation, validation (trial answers, left out of the analysis), dashboard, accounts |
-| Expert | consent and profile once, then the practice hand, then the patient list; the simulation only for hands the expert has finished, with the study model and without dataset labels |
+| Expert | consent and profile once, then the practice hand, then the patient list; no simulation |
 | Demo | simulation; a sample of the expert flow on a throw-away database per browser session; the dashboard without names (experts numbered, a profession shown only if the expert agreed) |
 
 The dashboard shows each expert's progress per priority tier, the practice hand, the median active time per phase
@@ -157,9 +157,9 @@ tests are skipped.
 
 The validation tests cover the priority list, the store's locking rules, the timing, the activity endpoint, the
 model-output file, login, sessions, lockout and password changes on synthetic data; with the study files present
-they also score and review a whole hand on the expert page, check the consent and practice-hand gates, the
-expert's limited simulation, the dashboard with and without names, account creation, and that the demo flow never
-writes to the study database, all in a temporary validation folder.
+they also score and review a whole hand on the expert page, check the consent and practice-hand gates, the dashboard
+with and without names, account creation, and that the demo flow never writes to the study database, all in a
+temporary validation folder.
 
 ## Layout
 

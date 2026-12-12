@@ -58,7 +58,7 @@ def pages(user: dict) -> list:
         return [CONSENT]  # no scoring before consent
     by_role = {
         'superadmin': [SIM, VAL, DASH, ACCOUNTS, PASSWORD],
-        'expert': [VAL, SIM, PASSWORD],
+        'expert': [VAL, PASSWORD],
         'demo': [SIM, VAL_DEMO, DASH, PASSWORD],
     }
     return by_role[user['role']]
