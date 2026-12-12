@@ -7,8 +7,120 @@ NOT_READY = (
     'File validasi belum lengkap di `{d}`. Jalankan `scripts/make_priority_list.py` dan '
     '`scripts/make_model_outputs.py` lebih dulu.'
 )
-NO_LOGIN = 'Login belum tersedia. Untuk uji coba lokal, atur `THESIS_APP_DEV_USER` di environment.'
 DEV_USER_NOTE = 'Mode uji coba lokal: akun `{u}` (superadmin). Data akun ini tidak dihitung dalam analisis.'
+ADMIN_NOTE = 'Akun superadmin: penilaian Anda hanya uji coba dan tidak dihitung dalam analisis.'
+
+# accounts and navigation
+NAV_SIM = 'Simulasi satu sendi'
+NAV_VAL = 'Validasi ahli'
+NAV_PASSWORD = 'Ganti password'
+NAV_LOGIN = 'Masuk'
+ROLE_NAMES = {'superadmin': 'Superadmin', 'expert': 'Ahli', 'demo': 'Demo'}
+LOGOUT = 'Keluar'
+TO_LOGIN = 'Halaman ini hanya bisa dibuka dengan akun. Anda sedang diarahkan ke halaman masuk.'
+TO_LOGIN_BUTTON = 'Ke halaman masuk'
+PW_FIRST = 'Ini login pertama Anda. Ganti password sementara dengan password Anda sendiri sebelum mulai.'
+PW_CURRENT = 'Password saat ini'
+PW_NEW = 'Password baru (minimal {n} karakter)'
+PW_REPEAT = 'Ulangi password baru'
+PW_SAVE = 'Simpan password'
+PW_ERRORS = {
+    'current': 'Password saat ini salah.',
+    'short': 'Password baru terlalu pendek.',
+    'match': 'Kedua isian password baru tidak sama.',
+    'same': 'Password baru harus berbeda dari password sementara.',
+}
+PW_DONE = 'Password sudah diganti.'
+
+SIM_EXPERT_EMPTY = (
+    'Simulasi menampilkan keluaran model, jadi untuk ahli hanya terbuka bagi tangan yang sudah selesai Anda nilai, '
+    'termasuk tangan latihan. Selesaikan satu tangan dulu.'
+)
+
+DEMO_NOTE = (
+    'Akun demo: contoh alur penilaian ahli. Jawaban hanya tersimpan sementara untuk sesi browser ini dan tidak '
+    'masuk ke data penelitian.'
+)
+NAV_VAL_DEMO = 'Contoh alur validasi'
+
+# dashboard and accounts
+NAV_DASH = 'Dashboard'
+NAV_ACCOUNTS = 'Akun'
+DASH_TITLE = 'Dashboard validasi'
+DASH_TARGET = 'Ahli yang menuntaskan Prioritas 1'
+DASH_EXPERTS = 'Ahli'
+DASH_P1 = 'Tangan Prioritas 1 per ahli'
+DASH_CONTEXT = 'Versi yang dipakai'
+DASH_NO_EXPERTS = 'Belum ada akun ahli.'
+DASH_DEMO_NOTE = 'Ahli ditampilkan tanpa nama. Profesi hanya tampil bila ahli menyetujuinya.'
+COL_EXPERT = 'Ahli'
+COL_NAME = 'Nama'
+COL_PROFESSION = 'Profesi'
+COL_YEARS = 'Pengalaman (th)'
+COL_CONSENT = 'Persetujuan'
+COL_PRACTICE = 'Latihan'
+COL_P1 = 'Prioritas 1'
+COL_P2 = 'Prioritas 2'
+COL_OTHER = 'Lainnya'
+COL_BUSY = 'Sedang dikerjakan'
+COL_T1 = 'Median aktif fase 1 (menit)'
+COL_T2 = 'Median aktif fase 2 (menit)'
+COL_LAST = 'Login terakhir'
+COL_HAND = 'Tangan'
+EXPERT_N = 'Ahli {n}'
+HIDDEN = '–'
+CTX_ITEM = 'Komponen'
+CTX_VALUE = 'Versi'
+CTX_ROWS = {
+    'protocol': 'Versi protokol',
+    'commit': 'Commit aplikasi',
+    'model': 'Model (run, seed)',
+    'weights': 'SHA-256 bobot',
+    'priority': 'Digest daftar prioritas',
+    'practice': 'Digest tangan latihan',
+    'consent': 'Versi teks persetujuan',
+}
+ACC_TITLE = 'Kelola akun'
+ACC_NEW = 'Akun baru'
+ACC_NAME = 'Nama tampilan'
+ACC_USERNAME = 'Username'
+ACC_ROLE = 'Peran'
+ACC_CREATE = 'Buat akun'
+ACC_CREATED = 'Akun `{u}` dibuat. Password sementara: `{p}` (hanya tampil sekali; wajib diganti saat login pertama).'
+ACC_RESET_DONE = 'Password `{u}` direset. Password sementara: `{p}` (hanya tampil sekali).'
+ACC_MISSING = 'Isi nama dan username (huruf kecil, angka, titik, minus atau garis bawah; 3–32 karakter).'
+ACC_LIST = 'Semua akun'
+ACC_PICK = 'Pilih akun untuk diubah'
+ACC_PICK_HINT = 'Pilih akun'
+ACC_RESET = 'Reset password'
+ACC_DEACTIVATE = 'Nonaktifkan'
+ACC_ACTIVATE = 'Aktifkan lagi'
+ACC_REVOKE = 'Keluarkan dari semua sesi'
+ACC_REVOKED = 'Semua sesi `{u}` diakhiri.'
+ACC_SELF = 'Akun Anda sendiri tidak bisa dinonaktifkan di sini.'
+COL_USERNAME = 'Username'
+COL_ROLE = 'Peran'
+COL_PSEUDONYM = 'Pseudonim'
+COL_ACTIVE = 'Aktif'
+COL_MUST_CHANGE = 'Wajib ganti password'
+YES_NO_TEXT = {True: 'ya', False: 'tidak'}
+
+# consent and profile (experts, once)
+NAV_CONSENT = 'Persetujuan'
+CONSENT_TITLE = 'Persetujuan ikut serta'
+PROFILE_TITLE = 'Profil singkat'
+PROFESSION = 'Profesi'
+PROFESSIONS = {'radiografer': 'Radiografer', 'radiolog': 'Radiolog', 'reumatolog': 'Reumatolog', 'lainnya': 'Lainnya'}
+PROFESSION_PICK = 'Pilih profesi'
+PROFESSION_OTHER = 'Profesi lainnya (bila memilih Lainnya)'
+YEARS = 'Lama pengalaman (tahun)'
+FAMILIARITY = 'Seberapa terbiasa dengan skor SvdH?'
+FAMILIARITY_SCALE = '1 = belum pernah memakai, 5 = sangat terbiasa.'
+TO_DEMO = 'Profesi saya boleh ditampilkan ke akun demo (pembimbing dan penguji).'
+AGREE = 'Saya sudah membaca keterangan di atas dan bersedia ikut serta.'
+CONSENT_SAVE = 'Setuju dan lanjut'
+CONSENT_FIRST = 'Isi persetujuan dan profil dulu di halaman Persetujuan.'
+CONSENT_MISSING = 'Lengkapi profesi dan keterbiasaan dengan SvdH, lalu centang persetujuan.'
 
 # joints: dataset code -> name, in the order they are scored (fingers distal to proximal, then the wrist)
 JOINT_NAMES = {
@@ -33,6 +145,18 @@ JOINT_NAMES = {
 # list of hands
 LIST_TITLE = 'Daftar pasien'
 LIST_CLICK = 'Klik baris untuk membuka tangan.'
+PRACTICE_TITLE = 'Tangan latihan'
+PRACTICE_TEXT = (
+    'Satu tangan dari data validasi untuk mengenal layar penilaian. Alurnya sama dengan tangan sungguhan '
+    '(fase 1 lalu fase 2), tetapi tidak ikut dianalisis.'
+)
+PRACTICE_OPEN = {
+    None: 'Mulai latihan',
+    'phase1': 'Lanjutkan latihan',
+    'phase2': 'Lanjutkan latihan',
+    'done': 'Lihat lagi',
+}
+PRACTICE_FIRST = 'Selesaikan tangan latihan dulu. Setelah itu daftar pasien di bawah bisa dibuka.'
 TIER_DONE = '{done} / {total}'
 TIER_PROGRESS = 'tangan selesai'
 IN_PROGRESS = ' · {n} sedang dikerjakan'

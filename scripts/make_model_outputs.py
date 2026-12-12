@@ -2,9 +2,11 @@
 """Build the model-output file experts see in phase 2 (see app/validation/model_outputs.py) and check it.
 
     uv run --extra app python scripts/make_model_outputs.py [--run NAME] [--seed N] [--out PATH] [--force]
+    uv run --extra app python scripts/make_model_outputs.py --split val --case CASE --out PATH   # practice hand
 
-Checks, before saving: grade, probabilities and range equal the run's ``predictions.csv`` on every row, and the
-file holds no dataset labels. Also reports how far the CPU logits are from the stored (GPU) ones.
+Checks, before saving: on the test split, grade, probabilities and range equal the run's ``predictions.csv`` on
+every row; the file holds no dataset labels. Also reports how far the CPU logits are from the stored (GPU) ones.
+``--case`` keeps only the joints of the given hands.
 """
 
 from __future__ import annotations
@@ -57,6 +59,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument('--run', default=DEFAULT_RUN)
     ap.add_argument('--seed', type=int, default=42)
     ap.add_argument('--split', default='test')
+    ap.add_argument('--case', action='append', default=None, help='only these hands (repeatable)')
     ap.add_argument('--out', type=Path, default=None)
     ap.add_argument('--force', action='store_true')
     args = ap.parse_args(argv)
@@ -73,7 +76,14 @@ def main(argv: list[str]) -> int:
     classes = list(s.classes)
 
     off = official_outputs(info.path, info.weights_run, args.seed, args.split, classes)
-    check_against_predictions(off, info.path / f's{args.seed}' / 'predictions.csv', classes)
+    if args.split == 'test':
+        check_against_predictions(off, info.path / f's{args.seed}' / 'predictions.csv', classes)
+    else:
+        print(f'{args.split} split: no predictions.csv to check against (same functions as the test split)')
+    keep = np.ones(len(off['case']), dtype=bool) if not args.case else np.isin(off['case'], args.case)
+    if args.case and set(args.case) - set(off['case'][keep]):
+        print(f'not in the {args.split} logits: {sorted(set(args.case) - set(off["case"][keep]))}', file=sys.stderr)
+        return 1
 
     recipe = load_recipe(info.weights_run)
     paths = {(r['case'], r['joint']): r['img_path'] for r in load_records(s.be_root, args.split, list(s.joints))}
@@ -81,13 +91,13 @@ def main(argv: list[str]) -> int:
     images = np.stack(
         [
             read_roi(paths[(c, j)], recipe.input_size, recipe.resize_mode, recipe.resize_impl)
-            for c, j in zip(off['case'], off['joint'], strict=True)
+            for c, j in zip(off['case'][keep], off['joint'][keep], strict=True)
         ]
     )
     ckpt = checkpoint_path(info.weights_run, args.seed)
     model = load_model(ckpt, recipe.cfg.backbone, len(classes))
     cam, cpu_logits = compute_cams(model, images, recipe.in_channels, recipe.normalize)
-    stored = load_logits(info.weights_run, args.seed, args.split)['logits']
+    stored = load_logits(info.weights_run, args.seed, args.split)['logits'][keep]
     dz = np.abs(cpu_logits - stored)
     cam_check = np.abs(cam.mean(axis=(2, 3)) - cpu_logits).max()
     print(
@@ -107,17 +117,18 @@ def main(argv: list[str]) -> int:
         'weights_sha256': sha256_file(ckpt),
         'logits_sha256': sha256_file(info.weights_run / f's{args.seed}' / f'{args.split}_logits.npz'),
         'cpu_vs_stored_max_abs': float(dz.max()),
+        'cases': sorted(args.case) if args.case else None,
         'created': time.strftime('%Y-%m-%dT%H:%M:%S%z'),
     }
     mo = ModelOutputs(
-        case=off['case'],
-        joint=off['joint'],
+        case=off['case'][keep],
+        joint=off['joint'][keep],
         classes=tuple(classes),
-        grade=off['grade'],
-        probs=off['probs'],
-        in_set=off['in_set'],
-        lo=off['lo'],
-        hi=off['hi'],
+        grade=off['grade'][keep],
+        probs=off['probs'][keep],
+        in_set=off['in_set'][keep],
+        lo=off['lo'][keep],
+        hi=off['hi'][keep],
         cam=cam.astype(np.float32),
         meta=meta,
     )

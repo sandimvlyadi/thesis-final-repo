@@ -51,7 +51,7 @@ def render(ctx: Ctx) -> None:
         c = st.columns(3)
         c[0].metric(T.S12_PRED, g[me.top1])
         c[1].metric(T.S12_RANGE, f'[{g[me.lo]}, {g[me.hi]}]')
-        if me.label is not None:
+        if me.label is not None and ctx.show_labels:
             c[2].metric(T.S12_LABEL, g[me.label])
             if me.label == me.top1:
                 st.markdown(T.S12_SAME)
@@ -74,16 +74,18 @@ def render(ctx: Ctx) -> None:
         st.caption(T.S12_SEEDS_NOTE.format(n=len(ctx.run.seeds), s=ctx.seed))
 
     st.markdown(f'**{T.S12_HAND}**')
-    lines = [f'| {T.S12_COL_JOINT} | {T.S12_PRED} | {T.S12_RANGE} | {T.S12_LABEL} |', '|---|---:|---:|---:|']
+    labels = ctx.show_labels
+    head = [T.S12_COL_JOINT, T.S12_PRED, T.S12_RANGE] + ([T.S12_LABEL] if labels else [])
+    lines = ['| ' + ' | '.join(head) + ' |', '|---' + '|---:' * (len(head) - 1) + '|']
     tot_p = tot_l = 0
     for jn, o in rng.items():
         if o is None:
             continue
-        row = [jn, str(g[o.top1]), span(o), '' if o.label is None else str(g[o.label])]
+        row = [jn, str(g[o.top1]), span(o)] + (['' if o.label is None else str(g[o.label])] if labels else [])
         tot_p += g[o.top1]
         tot_l += 0 if o.label is None else g[o.label]
         if jn == ctx.joint:
             row = [f'**{v}**' for v in row]
         lines.append('| ' + ' | '.join(row) + ' |')
-    lines.append(f'| {T.S12_TOTAL} | {tot_p} | | {tot_l} |')
+    lines.append(f'| {T.S12_TOTAL} | {tot_p} | |' + (f' {tot_l} |' if labels else ''))
     st.markdown('\n'.join(lines))

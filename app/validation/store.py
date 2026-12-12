@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 ROLES = ('superadmin', 'expert', 'demo')
 TIERS = ('P1', 'P2', 'other', 'practice')
 CONFIDENCE = ('rendah', 'sedang', 'tinggi')
@@ -42,7 +42,11 @@ CREATE TABLE IF NOT EXISTS users (
     role          TEXT NOT NULL CHECK (role IN ('superadmin', 'expert', 'demo')),
     pseudonym     TEXT UNIQUE,                 -- A01, A02, ... for experts; exports use only this
     active        INTEGER NOT NULL DEFAULT 1,
-    created_at    REAL NOT NULL
+    created_at    REAL NOT NULL,
+    must_change_password  INTEGER NOT NULL DEFAULT 0,   -- set for accounts made with a temporary password
+    failed_logins         INTEGER NOT NULL DEFAULT 0,   -- consecutive failures since the last success
+    locked_until          REAL,                         -- no login before this time
+    last_login_at         REAL
 );
 CREATE TABLE IF NOT EXISTS auth_sessions (
     token_hash    TEXT PRIMARY KEY,            -- SHA-256 of the cookie token; the token itself is never stored
@@ -142,6 +146,16 @@ INCOMPLETE_SQL = (
 )
 
 
+MIGRATIONS = {  # from version -> SQL that brings it to version + 1
+    1: """
+ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN failed_logins INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN locked_until REAL;
+ALTER TABLE users ADD COLUMN last_login_at REAL;
+""",
+}
+
+
 class StoreError(Exception):
     """A change the protocol does not allow (locked phase, missing answers, bad value)."""
 
@@ -169,9 +183,12 @@ class Store:
         db = self._connect()
         try:
             version = db.execute('PRAGMA user_version').fetchone()[0]
-            if version not in (0, SCHEMA_VERSION):
+            if version not in (0, *MIGRATIONS, SCHEMA_VERSION):
                 raise StoreError(f'{self.path}: schema version {version}, expected {SCHEMA_VERSION}')
             db.execute('PRAGMA journal_mode = WAL')
+            while version in MIGRATIONS:
+                db.executescript(f'BEGIN; {MIGRATIONS[version]} PRAGMA user_version = {version + 1}; COMMIT;')
+                version += 1
             db.executescript(f'BEGIN; {SCHEMA} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;')
         finally:
             db.close()
@@ -240,7 +257,9 @@ class Store:
 
     # ------------------------------------------------------------------ users and sessions
 
-    def create_user(self, username: str, display_name: str, password_hash: str, role: str) -> int:
+    def create_user(
+        self, username: str, display_name: str, password_hash: str, role: str, must_change_password: bool = False
+    ) -> int:
         if role not in ROLES:
             raise StoreError(f'unknown role {role!r}')
         with self._tx() as db:
@@ -250,9 +269,9 @@ class Store:
                 pseudonym = f'A{n + 1:02d}'
             try:
                 cur = db.execute(
-                    'INSERT INTO users (username, display_name, password_hash, role, pseudonym, created_at) '
-                    'VALUES (?, ?, ?, ?, ?, ?)',
-                    (username, display_name, password_hash, role, pseudonym, self.clock()),
+                    'INSERT INTO users (username, display_name, password_hash, role, pseudonym, created_at, '
+                    'must_change_password) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                    (username, display_name, password_hash, role, pseudonym, self.clock(), int(must_change_password)),
                 )
             except sqlite3.IntegrityError as exc:
                 raise StoreError(f'username {username!r} already exists') from exc
@@ -273,9 +292,43 @@ class Store:
             if not active:
                 db.execute('UPDATE auth_sessions SET revoked = 1 WHERE user_id = ?', (user_id,))
 
-    def set_password_hash(self, user_id: int, password_hash: str) -> None:
+    def set_password_hash(
+        self, user_id: int, password_hash: str, must_change: bool = False, keep_token_hash: str | None = None
+    ) -> None:
+        """New password; every session of the user ends except ``keep_token_hash`` (the one that changed it)."""
         with self._tx() as db:
-            db.execute('UPDATE users SET password_hash = ? WHERE id = ?', (password_hash, user_id))
+            db.execute(
+                'UPDATE users SET password_hash = ?, must_change_password = ?, failed_logins = 0, locked_until = NULL '
+                'WHERE id = ?',
+                (password_hash, int(must_change), user_id),
+            )
+            db.execute(
+                'UPDATE auth_sessions SET revoked = 1 WHERE user_id = ? AND token_hash IS NOT ?',
+                (user_id, keep_token_hash),
+            )
+            self._event(db, user_id, 'password_set', payload={'must_change': must_change})
+
+    def login_result(self, user_id: int, ok: bool, max_fails: int, lock_s: float) -> None:
+        """Count a login attempt: success clears the failures; ``max_fails`` failures in a row lock for ``lock_s``."""
+        now = self.clock()
+        with self._tx() as db:
+            if ok:
+                db.execute(
+                    'UPDATE users SET failed_logins = 0, locked_until = NULL, last_login_at = ? WHERE id = ?',
+                    (now, user_id),
+                )
+                self._event(db, user_id, 'login')
+                return
+            n = db.execute('SELECT failed_logins FROM users WHERE id = ?', (user_id,)).fetchone()[0] + 1
+            locked = now + lock_s if n >= max_fails else None
+            db.execute(
+                'UPDATE users SET failed_logins = ?, locked_until = ? WHERE id = ?',
+                (0 if locked else n, locked, user_id),
+            )
+            self._event(db, user_id, 'login_failed', payload={'locked': locked is not None})
+
+    def revoke_user_sessions(self, user_id: int) -> None:
+        with self._tx() as db:
             db.execute('UPDATE auth_sessions SET revoked = 1 WHERE user_id = ?', (user_id,))
 
     def create_auth_session(self, token_hash: str, user_id: int, ttl_s: float) -> None:
@@ -305,7 +358,10 @@ class Store:
 
     def revoke_auth_session(self, token_hash: str) -> None:
         with self._tx() as db:
+            row = db.execute('SELECT user_id FROM auth_sessions WHERE token_hash = ?', (token_hash,)).fetchone()
             db.execute('UPDATE auth_sessions SET revoked = 1 WHERE token_hash = ?', (token_hash,))
+            if row is not None:
+                self._event(db, row['user_id'], 'logout')
 
     def save_profile(
         self,

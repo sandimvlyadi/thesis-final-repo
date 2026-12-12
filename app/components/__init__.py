@@ -99,6 +99,7 @@ _roi = st.components.v2.component(
 )
 _activity = st.components.v2.component('thesis_app.activity', js=(_DIR / 'activity.js').read_text(encoding='utf-8'))
 _tour = st.components.v2.component('thesis_app.tour', js=(_DIR / 'tour.js').read_text(encoding='utf-8'))
+_redirect = st.components.v2.component('thesis_app.redirect', js=(_DIR / 'redirect.js').read_text(encoding='utf-8'))
 _values = st.components.v2.component(
     'thesis_app.value_grid', css=_CSS, js=(_DIR / 'value_grid.js').read_text(encoding='utf-8')
 )
@@ -324,3 +325,8 @@ def tour(key: str, run: str | None, steps: list[dict], buttons: dict, on_end: Ca
     skipped} on the rerun after the guide was closed."""
     res = _tour(key=key, data={'run': run, 'steps': steps, 'buttons': buttons}, on_ended_change=on_end)
     return getattr(res, 'ended', None)
+
+
+def redirect(key: str, url: str) -> None:
+    """Send the browser to ``url`` (a route of this server, e.g. the login page)."""
+    _redirect(key=key, data={'url': url})

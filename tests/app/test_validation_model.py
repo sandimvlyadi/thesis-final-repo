@@ -66,6 +66,18 @@ def test_real_file_matches_its_run(path):
     meta = mo.meta
     with np.load(path) as z:
         assert not {'labels', 'gt', 'true_grade', 'label'} & set(z.files)
+    if meta['split'] != 'test':  # the practice hand: compare with the official outputs of the stored logits
+        from sim.catalog import discover_runs
+        from validation.model_outputs import official_outputs
+
+        info = next(r for r in discover_runs(S.runs_root) if r.name == meta['run'])
+        off = official_outputs(info.path, info.weights_run, meta['seed'], meta['split'], list(S.classes))
+        keep = np.isin(off['case'], meta['cases'])
+        assert np.array_equal(off['case'][keep], mo.case) and np.array_equal(off['joint'][keep], mo.joint)
+        assert np.array_equal(off['grade'][keep], mo.grade) and np.allclose(off['probs'][keep], mo.probs)
+        assert np.array_equal(off['lo'][keep], mo.lo) and np.array_equal(off['hi'][keep], mo.hi)
+        assert mo.cam.shape == (len(mo.case), len(mo.classes), 7, 7)
+        return
     pred = pd.read_csv(S.runs_root / meta['run'] / f's{meta["seed"]}' / 'predictions.csv')
     assert len(pred) == len(mo.case)
     for r in pred.sample(200, random_state=0).itertuples():

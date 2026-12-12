@@ -30,7 +30,7 @@ needs_files = pytest.mark.skipif(not HAVE, reason='needs the dataset, priority_v
 
 @pytest.fixture
 def vdir(tmp_path, monkeypatch):
-    for f in (F.priority, F.model):
+    for f in (F.priority, F.model, F.practice, F.practice_model):
         (tmp_path / f.name).symlink_to(f)
     monkeypatch.setenv('THESIS_APP_VALIDATION_DIR', str(tmp_path))
     monkeypatch.setenv('THESIS_APP_DEV_USER', 'uji')
@@ -140,3 +140,123 @@ def test_review_with_model_then_finish(vdir):
     reviews = db.phase2(hand['id'])
     assert sum(r['decision'] == 'revise' for r in reviews.values()) == 1
     assert at.success[0].value.startswith('Tangan ini sudah selesai')
+
+
+def _whole_hand(at: AppTest) -> None:
+    """Blind score 0 everywhere, submit, keep every differing joint, finish."""
+    for _ in range(16):
+        _group(at, 'Skor erosi').set_value(0).run()
+        _button(at, 'Berikutnya').click().run()
+    _button(at, 'Kirim penilaian buta').click().run()
+    _button(at, 'Ya, kirim').click().run()
+    while _button(at, 'Tandai selesai').disabled:
+        _group(at, 'Keputusan').set_value('keep').run()
+        _group(at, 'Rentang model').set_value(True).run()
+        _group(at, 'CAM menyorot').set_value(3).run()
+        _button(at, 'Berikutnya').click().run()
+    _button(at, 'Tandai selesai').click().run()
+    _button(at, 'Ya, selesai').click().run()
+    assert not at.exception
+
+
+@needs_files
+def test_expert_needs_consent_then_the_practice_hand(vdir, monkeypatch):
+    monkeypatch.delenv('THESIS_APP_DEV_USER')
+    st.cache_resource.clear()
+    db = Store(vdir / 'validation.sqlite')
+    uid = db.create_user('ahli', 'Ahli', '!', 'expert')
+    monkeypatch.setattr(web, 'current_user', lambda s, st_: st_.user(uid))
+    p1 = next(e for e in web.priority(str(F.priority))['entries'] if e['tier'] == 'P1')['cases'][0]
+    practice = web.practice_doc(str(F.practice))['case']
+
+    at = _app().run()
+    assert at.warning[0].value.startswith('Isi persetujuan')  # no consent yet: nothing else
+
+    db.save_profile(uid, 'radiolog', 5, 3, web.CONSENT_VERSION, False)
+    at = _app()
+    at.query_params['hand'] = p1
+    at.run()
+    assert not at.exception
+    assert at.title[0].value == 'Daftar pasien'  # a study hand stays closed before the practice
+    assert at.info[0].value.startswith('Selesaikan tangan latihan')
+
+    at = _app()
+    at.query_params['hand'] = practice
+    at.run()
+    assert any(m.value == '### Tangan latihan' for m in at.markdown)
+    _whole_hand(at)
+    (hand,) = db.hands(uid)
+    assert hand['tier'] == 'practice' and hand['status'] == 'done'
+
+    at = _app()
+    at.query_params['hand'] = p1
+    at.run()
+    assert any('Prioritas 1' in m.value for m in at.markdown if m.value.startswith('### '))
+
+    # the simulation now opens, for the finished practice hand only, with the locked model and no dataset labels
+    sim = AppTest.from_file(str(REPO / 'app' / 'pages' / 'simulation.py'), default_timeout=300).run()
+    assert not sim.exception, [e.value for e in sim.exception]
+    assert sim.selectbox(key='sel_run').options == [web.MODEL_RUN]
+    assert sim.selectbox(key='sel_seed').options == [str(web.MODEL_SEED)]
+    assert sim.selectbox(key='sel_split').value == 'val'
+    assert sim.session_state['sel_patient'] == web.practice_doc(str(F.practice))['patient']
+    assert all(m.label != 'Label dataset' for m in sim.metric)
+
+
+def _page(name: str) -> AppTest:
+    return AppTest.from_file(str(REPO / 'app' / 'pages' / name), default_timeout=180)
+
+
+@needs_files
+def test_accounts_dashboard_and_demo_view(vdir, monkeypatch):
+    db = Store(vdir / 'validation.sqlite')
+    at = _page('accounts.py').run()  # the local trial account is a superadmin
+    assert not at.exception
+    at.text_input[0].input('Dr. Rahasia')
+    at.text_input[1].input('ahli.satu')
+    at.button[0].click().run()
+    assert not at.exception
+    created = db.user_by_name('ahli.satu')
+    assert created['role'] == 'expert' and created['pseudonym'] == 'A01' and created['must_change_password']
+    assert 'Password sementara' in at.success[0].value
+    db.save_profile(created['id'], 'reumatolog', 7, 4, web.CONSENT_VERSION, profession_to_demo=False)
+
+    at = _page('dashboard.py').run()
+    assert not at.exception
+    experts = at.dataframe[0].value
+    assert list(experts['Ahli']) == ['A01'] and list(experts['Nama']) == ['Dr. Rahasia']
+    assert list(experts['Profesi']) == ['Reumatolog']
+
+    demo = db.create_user('demo', 'Demo', '!', 'demo')
+    monkeypatch.delenv('THESIS_APP_DEV_USER')
+    monkeypatch.setattr(web, 'current_user', lambda s, st_: st_.user(demo))
+    at = _page('dashboard.py').run()
+    assert not at.exception
+    experts = at.dataframe[0].value
+    assert list(experts['Ahli']) == ['Ahli 1'] and 'Nama' not in experts and list(experts['Profesi']) == ['–']
+    shown = ' '.join(str(v) for df in (d.value for d in at.dataframe) for v in df.to_numpy().ravel())
+    assert 'Rahasia' not in shown and 'ahli.satu' not in shown
+    assert not _page('accounts.py').run().title  # demo accounts cannot manage accounts
+
+
+@needs_files
+def test_demo_flow_never_reaches_the_study_database(vdir, monkeypatch, tmp_path):
+    db = Store(vdir / 'validation.sqlite')
+    demo = db.create_user('demo', 'Demo', '!', 'demo')
+    monkeypatch.delenv('THESIS_APP_DEV_USER')
+    monkeypatch.setattr(web, 'current_user', lambda s, st_: st_.user(demo))
+    monkeypatch.setattr(web, 'DEMO_DIR', tmp_path / 'demo')
+    p1 = next(e for e in web.priority(str(F.priority))['entries'] if e['tier'] == 'P1')['cases'][0]
+    at = _app()
+    at.query_params['hand'] = p1  # a demo account is not held back by the practice hand
+    at.run()
+    assert not at.exception
+    assert any(c.value.startswith('Akun demo') for c in at.caption)
+    _group(at, 'Skor erosi').set_value(2).run()
+    _button(at, 'Berikutnya').click().run()
+
+    assert db.hands(demo) == [] and db.events(user_id=demo) == []
+    (temp,) = (tmp_path / 'demo').glob('*.sqlite')
+    scratch = Store(temp)
+    (hand,) = scratch.hands(scratch.user_by_name('contoh')['id'])
+    assert hand['case_name'] == p1

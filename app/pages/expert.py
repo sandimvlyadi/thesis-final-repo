@@ -11,7 +11,7 @@ import streamlit as st
 import text_val as T
 from components import activity, clicked_value, hand_view, roi_view, tour, trigger_value
 from ui import fmt_date, grey, settings, split_index
-from validation import view, web
+from validation import practice, view, web
 from validation.activity import grant
 from validation.store import Store
 
@@ -24,21 +24,41 @@ DB: Store = web.store(str(F.db))
 DOC = web.priority(str(F.priority))
 MO = web.model_outputs(str(F.model))
 USER = web.current_user(S, DB)
-if USER is None:
-    st.warning(T.NO_LOGIN)
+if USER is None:  # the navigation shows this page only to a logged-in user
+    st.stop()
+DEMO = USER['role'] == 'demo'
+if DEMO:  # demo accounts try the flow on a throw-away database (protocol: "Akses per peran")
+    DB, USER = web.demo_store()
+if USER['role'] == 'expert' and DB.profile(USER['id']) is None:
+    st.warning(T.CONSENT_FIRST)
     st.stop()
 SID = web.session_id()
 PATIENTS = split_index(str(S.be_root), web.SPLIT, S.joints)
 ROWS = web.hand_rows(DOC, PATIENTS)
-BY_CASE = {r.case: r for r in ROWS}
+PRACTICE_PATIENTS = split_index(str(S.be_root), practice.SPLIT, S.joints)
+PRACTICE = web.practice_row(web.practice_doc(str(F.practice)), PRACTICE_PATIENTS)
+MO_PRACTICE = web.model_outputs(str(F.practice_model))
+BY_CASE = {r.case: r for r in ROWS} | {PRACTICE.case: PRACTICE}
 SCORE_OPTIONS = [0, 1, 2, 3, 4, 5]
-if 'v_token' not in st.session_state:
+if 'v_token' not in st.session_state and not DEMO:
     st.session_state['v_token'] = grant(USER['id'], SID)
 ACTIVITY_URL = '/api/activity'
 
 
 def signals(hand_id: int | None = None, phase: int | None = None, joint: str | None = None) -> None:
+    if DEMO:  # no timing for the demo flow
+        return
     activity('v_activity', ACTIVITY_URL, st.session_state['v_token'], hand_id, phase, joint)
+
+
+def outputs(row: web.HandRow):
+    """The model outputs that cover the row's hand."""
+    return MO_PRACTICE if row.tier == 'practice' else MO
+
+
+def hand_of(row: web.HandRow):
+    patients = PRACTICE_PATIENTS if row.tier == 'practice' else PATIENTS
+    return patients[row.patient].visits[row.visit].hands[row.side]
 
 
 def html(text: str) -> None:
@@ -94,10 +114,38 @@ def _open_selected() -> None:
         st.query_params['hand'] = shown[cells[0][0]]
 
 
+def _open(case: str) -> None:
+    st.query_params['hand'] = case
+
+
+def practice_card(status: str | None) -> None:
+    with st.container(border=True):
+        text, button = st.columns([5, 1], vertical_alignment='center')
+        with text:
+            st.markdown(f'**{T.PRACTICE_TITLE}** · {T.STATUS[status]}')
+            st.caption(T.PRACTICE_TEXT)
+        button.button(
+            T.PRACTICE_OPEN[status],
+            type='secondary' if status == 'done' else 'primary',
+            width='stretch',
+            on_click=_open,
+            args=(PRACTICE.case,),
+            key='v_practice',
+        )
+
+
+def practice_done() -> bool:
+    h = next((h for h in DB.hands(USER['id']) if h['case_name'] == PRACTICE.case), None)
+    return h is not None and h['status'] == 'done'
+
+
 def list_page() -> None:
     signals()
     st.title(T.LIST_TITLE)
     mine = {h['case_name']: h for h in DB.hands(USER['id'])}
+    practice_status = mine.get(PRACTICE.case, {}).get('status')
+    locked = USER['role'] == 'expert' and practice_status != 'done'  # protocol: practice before the study hands
+    practice_card(practice_status)
     for col, tier in zip(st.columns(3), ('P1', 'P2', 'other'), strict=True):
         status = [mine.get(r.case, {}).get('status') for r in ROWS if r.tier == tier]
         done = status.count('done')
@@ -128,13 +176,16 @@ def list_page() -> None:
         }
     )
     styled = table.style.apply(lambda _: [STATUS_CSS.get(s, '') for s in status], subset=[T.COL_STATUS])
-    st.caption(T.LIST_CLICK)
+    if locked:
+        st.info(T.PRACTICE_FIRST, icon=':material/lock:')
+    else:
+        st.caption(T.LIST_CLICK)
     st.dataframe(
         styled,
         hide_index=True,
         width='stretch',
         height=min(620, 38 + 35 * len(rows)),
-        on_select=_open_selected,
+        on_select='ignore' if locked else _open_selected,
         selection_mode='single-cell',
         key='v_table',
     )
@@ -177,18 +228,19 @@ def _answered(row: dict | None) -> bool:
 
 
 @st.dialog(T.CONFIRM_TITLE)
-def _confirm(hid: int, case: str, order: list[str]) -> None:
+def _confirm(hid: int, row: web.HandRow, order: list[str]) -> None:
     st.write(T.CONFIRM_TEXT)
     yes, no = st.columns(2)
     if yes.button(T.CONFIRM_YES, type='primary', width='stretch'):
-        DB.submit_phase1(hid, order, {j: MO.snapshot(case, j) for j in order}, session=SID)
+        mo = outputs(row)
+        DB.submit_phase1(hid, order, {j: mo.snapshot(row.case, j) for j in order}, session=SID)
         st.rerun()
     if no.button(T.CONFIRM_NO, width='stretch'):
         st.rerun()
 
 
 def phase1(hid: int, row: web.HandRow) -> None:
-    hand = PATIENTS[row.patient].visits[row.visit].hands[row.side]
+    hand = hand_of(row)
     order = [j for j in T.JOINT_NAMES if j in hand.joints]
     scores = DB.phase1(hid)
     joint = st.session_state.get('v_joint')
@@ -275,7 +327,7 @@ def phase1(hid: int, row: web.HandRow) -> None:
             T.SUBMIT, type='primary', icon=':material/lock:', disabled=n_done < len(order), help=T.SUBMIT_HELP
         )
     if submit:
-        _confirm(hid, row.case, order)
+        _confirm(hid, row, order)
     guide(hid, 1)
 
 
@@ -323,7 +375,7 @@ def _confirm_finish(hid: int) -> None:
 
 
 def phase2(hid: int, row: web.HandRow) -> None:
-    hand = PATIENTS[row.patient].visits[row.visit].hands[row.side]
+    hand = hand_of(row)
     order = [j for j in T.JOINT_NAMES if j in hand.joints]
     reviews = DB.phase2(hid)
     todo = [j for j in order if reviews[j]['differs'] == 1 and not _complete(reviews[j])]
@@ -357,8 +409,8 @@ def phase2(hid: int, row: web.HandRow) -> None:
 
     i = order.index(joint)
     with mid, st.container(key='tour_roi'):
-        k = MO.classes.index(r['model_grade'])
-        cam = MO.cam[MO.index(row.case, joint)][k]
+        mo = outputs(row)
+        cam = mo.cam[mo.index(row.case, joint)][mo.classes.index(r['model_grade'])]
         roi_view(
             'v_roi2',
             grey(str(hand.joints[joint].roi_path)),
@@ -524,7 +576,10 @@ def hand_page(row: web.HandRow) -> None:
                 key='v_guide_btn',
                 width='stretch',
             )
-    st.markdown(f'### {T.HAND_TITLE.format(p=row.patient)} · {T.TIER_NAMES[row.tier]}')
+    if row.tier == 'practice':
+        st.markdown(f'### {T.PRACTICE_TITLE}')
+    else:
+        st.markdown(f'### {T.HAND_TITLE.format(p=row.patient)} · {T.TIER_NAMES[row.tier]}')
     if h['status'] == 'phase1':
         phase1(hid, row)
     elif h['status'] == 'phase2':
@@ -540,8 +595,12 @@ def hand_page(row: web.HandRow) -> None:
 
 if S.dev_user:
     st.caption(T.DEV_USER_NOTE.format(u=S.dev_user))
+elif USER['role'] == 'superadmin':
+    st.caption(T.ADMIN_NOTE)
+elif DEMO:
+    st.caption(T.DEMO_NOTE)
 case = st.query_params.get('hand')
-if case in BY_CASE:
+if case in BY_CASE and (case == PRACTICE.case or USER['role'] != 'expert' or practice_done()):
     hand_page(BY_CASE[case])
 else:
     list_page()

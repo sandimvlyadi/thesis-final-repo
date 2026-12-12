@@ -1,16 +1,42 @@
 # Simulation and expert validation app
 
-Two Streamlit pages: a simulation that follows one joint through the final model, step by step, with the real image
-and the real numbers at every stage; and the expert validation, where experts score joints blind and then review
-them against the model. The user interface is in Indonesian; machine-learning terms stay in English.
+A Streamlit app in two parts: a simulation that follows one joint through the final model, step by step, with the
+real image and the real numbers at every stage; and the expert validation, where experts score joints blind and then
+review them against the model. The user interface is in Indonesian; machine-learning terms stay in English.
 
 ```bash
 uv sync --extra app
 uv run --extra app --env-file .env streamlit run app/server.py
 ```
 
-`app/server.py` serves the app through `st.App` and adds `/api/activity`, which the expert page needs for its
-timing. `streamlit run app/streamlit_app.py` serves the same pages without that route.
+`app/server.py` serves the app through `st.App` and adds three routes: `/masuk` (login), `/keluar` (logout) and
+`/api/activity`, which the expert page needs for its timing. `streamlit run app/streamlit_app.py` serves the same
+pages without them, so only with the local trial account (see below).
+
+## Accounts and roles
+
+There is no sign-up. Every account is made by a superadmin, the first one from the command line:
+
+```bash
+uv run --extra app python scripts/create_user.py USERNAME "Display name" --role superadmin   # asks for a password
+uv run --extra app python scripts/create_user.py USERNAME "Display name" --role expert --temporary
+```
+
+`--temporary` prints a generated password that must be changed at the first login. Passwords are hashed with
+bcrypt and need at least 6 characters. `/masuk` is a plain HTML form outside Streamlit: a good password sets an
+HttpOnly session cookie (only its SHA-256 is stored); 5 wrong passwords lock the account for 15 minutes; a session
+ends after 60 minutes without activity and after 12 hours at most. A password change ends the account's other
+sessions.
+
+| Role | Pages |
+|---|---|
+| Superadmin | everything: simulation, validation (trial answers, left out of the analysis), dashboard, accounts |
+| Expert | consent and profile once, then the practice hand, then the patient list; the simulation only for hands the expert has finished, with the study model and without dataset labels |
+| Demo | simulation; a sample of the expert flow on a throw-away database per browser session; the dashboard without names (experts numbered, a profession shown only if the expert agreed) |
+
+The dashboard shows each expert's progress per priority tier, the practice hand, the median active time per phase
+and the last login, plus the versions in use. The accounts page makes accounts with a temporary password shown once,
+resets passwords, deactivates accounts and ends their sessions.
 
 ## Simulation
 
@@ -62,18 +88,27 @@ conformal range) or yellow frames, the grade, the probabilities, the range and a
 model's grade. For every joint whose blind score differs from the model, the expert keeps or revises the score and
 judges the range and the CAM; other joints may be reviewed the same way. Dataset labels are never shown or stored.
 
+Before the first study hand every expert scores a practice hand through both phases: one hand of the validation
+split, chosen with a fixed seed among hands whose grades include 0, 1, 2 and at least one of 3–5. It is stored
+with the tier `practice` and never analysed.
+
 The study files live in `THESIS_APP_VALIDATION_DIR`, outside git, and are written once:
 
 ```bash
 uv run --extra app python scripts/make_priority_list.py    # priority list (fixed seed), from dataset labels only
 uv run --extra app python scripts/make_model_outputs.py    # model outputs experts see, checked against predictions.csv
+uv run --extra app python scripts/make_practice_hand.py    # the practice hand (fixed seed)
+uv run --extra app python scripts/make_model_outputs.py --split val --case CASE \
+    --out <validation dir>/model_<run>_s<seed>_practice.npz   # model outputs of the practice hand
 ```
 
 | File | Content |
 |---|---|
 | `priority_v1.json` | test-split patients in priority order with a SHA-256 digest; Priority 1 is the shared minimum target |
 | `model_<run>_s<seed>.npz` | grade, probabilities, conformal set and range, and the 7 × 7 CAM of every grade, for every test joint |
-| `validation.sqlite` | accounts, the answers of both phases with the model snapshot, and an append-only event log |
+| `practice_v1.json` | the practice hand with its seed and a SHA-256 digest |
+| `model_<run>_s<seed>_practice.npz` | the same outputs for the 16 joints of the practice hand |
+| `validation.sqlite` | accounts, sessions, consent and profiles, the answers of both phases with the model snapshot, and an append-only event log |
 
 `validation/store.py` enforces the locking rules whatever the page does, and writes every change to the event log.
 Active and idle time come from that log (`validation/timing.py`): the page posts a heartbeat every 15 s while the
@@ -82,8 +117,8 @@ threshold (120 s by default) or after the tab was hidden counts as idle. Time in
 shown once per account and again on "Panduan") is counted apart. Every answer is linked to its context: the
 protocol version, the app commit, the model run, seed and weights hash, and the priority-list digest.
 
-Login comes later. Until then the page runs only with a local trial account named by `THESIS_APP_DEV_USER`, a
-superadmin whose answers are left out of the analysis. Never set it on a server.
+For local work, `THESIS_APP_DEV_USER` replaces the login with a trial superadmin of that name, whose answers are
+left out of the analysis. Without the study files it opens the simulation alone. Never set it on a server.
 
 ## Settings
 
@@ -95,7 +130,8 @@ It reads the same data and run folders as the pipeline (profile `local`, see `.e
 | `THESIS_APP_RUNS_ROOT` | folder with the run folders to offer | the profile's `runs_root` (`runs`) |
 | `THESIS_APP_DEFAULT_RUN` | run folder selected first | the first run (by name) with checkpoints |
 | `THESIS_APP_VALIDATION_DIR` | study files of the expert validation | `<runs root>/validation` |
-| `THESIS_APP_DEV_USER` | local trial account for the expert page (no login) | not set |
+| `THESIS_APP_DEV_USER` | local trial superadmin, no login (local work only) | not set |
+| `THESIS_APP_COOKIE_SECURE` | send the session cookie only over HTTPS (set to `1` behind HTTPS) | not set |
 
 A run is offered when it has `config.yaml` and at least one `s<seed>/calibration.json`. A run without checkpoints
 that recalibrated another run's logits (`results.json` → `source_logits.dir`) uses that run's checkpoints and
@@ -119,16 +155,22 @@ checkpoints, the trace of the real checkpoint against its stored logits; and tha
 an error (default selection, validation split, positions on the edges, a recalibration run). Without them those
 tests are skipped.
 
-The validation tests cover the priority list, the store's locking rules, the timing, the activity endpoint and the
-model-output file on synthetic data; with the study files present they also score and review a whole hand on the
-expert page, in a temporary database.
+The validation tests cover the priority list, the store's locking rules, the timing, the activity endpoint, the
+model-output file, login, sessions, lockout and password changes on synthetic data; with the study files present
+they also score and review a whole hand on the expert page, check the consent and practice-hand gates, the
+expert's limited simulation, the dashboard with and without names, account creation, and that the demo flow never
+writes to the study database, all in a temporary validation folder.
 
 ## Layout
 
-- `server.py`: entry point with the activity route; `streamlit_app.py`: page navigation.
+- `server.py`: entry point with the login, logout and activity routes; `streamlit_app.py`: page navigation per
+  role.
 - `pages/simulation.py`: the simulation page (sidebar selection, then the steps in order).
-- `pages/expert.py`: the expert validation page; `validation/`: priority list, store, model outputs, timing,
-  activity signals.
+- `pages/expert.py`: the expert validation page; `pages/consent.py`, `password.py`, `dashboard.py`,
+  `accounts.py`: consent and profile, password change, progress, account management.
+- `validation/`: priority list, practice hand, store, login and sessions (`auth.py`, `login_page.py`), model
+  outputs, timing, progress, activity signals.
+- `consent/`: the consent text, one Markdown file per version.
 - `steps/`: one module per step, each with `render(ctx)`; `_net.py` and `_out.py` hold what steps 4–8 and 9–12
   share.
 - `sim/`: computation without Streamlit.

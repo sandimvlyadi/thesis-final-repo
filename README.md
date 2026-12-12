@@ -287,7 +287,8 @@ redistribution of weights must respect the dataset license.
 `app/` is a Streamlit app (user interface in Indonesian) with two pages: a simulation that follows one joint of the
 dataset through a finished run, step by step, from the radiograph to the conformal range, with the real numbers at
 every stage; and an expert validation page, where experts score joints blind and then review them against the
-model, with locked answers and active-time measurement. See [app/README.md](app/README.md).
+model, with locked answers and active-time measurement. Accounts are made by a superadmin; roles are superadmin,
+expert and demo. See [app/README.md](app/README.md).
 
 ```bash
 uv run --extra app --env-file .env streamlit run app/server.py

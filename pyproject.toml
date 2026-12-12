@@ -42,6 +42,7 @@ thesis-final = "thesis_final.cli:main"
 
 [project.optional-dependencies]
 app = [
+    "bcrypt==5.1.0",
     "openpyxl==3.1.5",
     "streamlit==1.68.0",
 ]
