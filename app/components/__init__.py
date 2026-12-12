@@ -21,6 +21,7 @@ _CSS = """
 .hand-root .tone-neutral rect { stroke: #adb5bd; }
 .hand-root .tone-blue rect { stroke: #4dabf7; }
 .hand-root .tone-yellow rect { stroke: #fcc419; }
+.hand-root .tone-green rect { stroke: #51cf66; }
 .hand-root .box.selected rect { stroke: #ff6b6b; }
 .hand-root .box:hover rect, .hand-root .box:focus rect { fill: rgba(255, 255, 255, 0.12); }
 .px-root { display: inline-block; max-width: 100%; }
@@ -61,6 +62,12 @@ table.vg.compact td { padding: 2px 4px; min-width: 0; }
 .cp-tables table.vg caption { white-space: nowrap; }
 .cp-tables th.cp-front { color: #fcc419; font-weight: 700; opacity: 1; }
 .cp-sum { font: 0.85rem ui-monospace, monospace; margin-top: 10px; line-height: 1.6; }
+.roi-root { max-width: 560px; }
+.roi-canvas { display: block; width: 100%; height: auto; background: #000; border-radius: 6px; touch-action: none; }
+.roi-canvas.zoomed { cursor: grab; }
+.roi-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 8px 0 4px; }
+.roi-ctl { display: flex; flex-direction: column; font: 0.8rem system-ui, sans-serif; gap: 2px; }
+.roi-ctl input { width: 120px; }
 .tiles-root { display: grid; gap: 12px; }
 .tile { position: relative; margin: 0; outline: none; }
 .tile img { display: block; width: 100%; height: auto; border-radius: 4px; }
@@ -82,6 +89,9 @@ _tiles = st.components.v2.component(
 )
 _slide = st.components.v2.component(
     'thesis_app.slide_player', css=_CSS, js=(_DIR / 'slide_player.js').read_text(encoding='utf-8')
+)
+_roi = st.components.v2.component(
+    'thesis_app.roi_view', css=_CSS, js=(_DIR / 'roi_view.js').read_text(encoding='utf-8')
 )
 _values = st.components.v2.component(
     'thesis_app.value_grid', css=_CSS, js=(_DIR / 'value_grid.js').read_text(encoding='utf-8')
@@ -121,6 +131,11 @@ def hand_view(
         },
         on_clicked_change=on_click,
     )
+
+
+def roi_view(key: str, image: np.ndarray, label: str, size: int = 520) -> None:
+    """Joint ROI with zoom, pan, brightness and contrast handled in the browser (no reruns, nothing sent back)."""
+    _roi(key=key, data={'src': png_data_url(image), 'label': label, 'size': size})
 
 
 def trigger_value(key: str, name: str):
