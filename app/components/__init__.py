@@ -21,6 +21,7 @@ _CSS = """
 .hand-root .tone-neutral rect { stroke: #adb5bd; }
 .hand-root .tone-blue rect { stroke: #4dabf7; }
 .hand-root .tone-yellow rect { stroke: #fcc419; }
+.hand-root .tone-green rect { stroke: #51cf66; }
 .hand-root .box.selected rect { stroke: #ff6b6b; }
 .hand-root .box:hover rect, .hand-root .box:focus rect { fill: rgba(255, 255, 255, 0.12); }
 .px-root { display: inline-block; max-width: 100%; }
@@ -61,6 +62,16 @@ table.vg.compact td { padding: 2px 4px; min-width: 0; }
 .cp-tables table.vg caption { white-space: nowrap; }
 .cp-tables th.cp-front { color: #fcc419; font-weight: 700; opacity: 1; }
 .cp-sum { font: 0.85rem ui-monospace, monospace; margin-top: 10px; line-height: 1.6; }
+.roi-root { max-width: 560px; }
+.roi-canvas { display: block; width: 100%; height: auto; background: #000; border-radius: 6px; touch-action: none; }
+.roi-canvas.zoomed { cursor: grab; }
+.roi-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 8px 0 4px; }
+.roi-ctl { display: flex; flex-direction: column; font: 0.8rem system-ui, sans-serif; gap: 2px; }
+.roi-ctl input { width: 120px; }
+.roi-cam span:first-child { display: flex; align-items: center; gap: 4px; }
+.roi-cam input[type=checkbox] { width: auto; margin: 0; }
+.roi-cam-scale { display: flex; align-items: center; gap: 5px; font-size: 0.72rem; opacity: 0.85; }
+.roi-cam-ramp { display: inline-block; width: 72px; height: 9px; border-radius: 2px; }
 .tiles-root { display: grid; gap: 12px; }
 .tile { position: relative; margin: 0; outline: none; }
 .tile img { display: block; width: 100%; height: auto; border-radius: 4px; }
@@ -83,6 +94,12 @@ _tiles = st.components.v2.component(
 _slide = st.components.v2.component(
     'thesis_app.slide_player', css=_CSS, js=(_DIR / 'slide_player.js').read_text(encoding='utf-8')
 )
+_roi = st.components.v2.component(
+    'thesis_app.roi_view', css=_CSS, js=(_DIR / 'roi_view.js').read_text(encoding='utf-8')
+)
+_activity = st.components.v2.component('thesis_app.activity', js=(_DIR / 'activity.js').read_text(encoding='utf-8'))
+_tour = st.components.v2.component('thesis_app.tour', js=(_DIR / 'tour.js').read_text(encoding='utf-8'))
+_redirect = st.components.v2.component('thesis_app.redirect', js=(_DIR / 'redirect.js').read_text(encoding='utf-8'))
 _values = st.components.v2.component(
     'thesis_app.value_grid', css=_CSS, js=(_DIR / 'value_grid.js').read_text(encoding='utf-8')
 )
@@ -121,6 +138,24 @@ def hand_view(
         },
         on_clicked_change=on_click,
     )
+
+
+def roi_view(
+    key: str, image: np.ndarray, label: str, size: int = 520, cam: np.ndarray | None = None, cam_label: str = ''
+) -> None:
+    """Joint ROI with zoom, pan, brightness and contrast handled in the browser (no reruns, nothing sent back).
+    ``cam``: optional small map (e.g. 7x7) shown as a switchable blocky overlay, min-max scaled to 0..1 here."""
+    data = {'src': png_data_url(image), 'label': label, 'size': size}
+    if cam is not None:
+        lo, hi = float(cam.min()), float(cam.max())
+        grid = np.zeros_like(cam, dtype=float) if hi <= lo else (cam - lo) / (hi - lo)
+        data['cam'] = {'grid': np.round(grid, 4).tolist(), 'label': cam_label}
+    _roi(key=key, data=data)
+
+
+def activity(key: str, url: str, token: str, hand_id: int | None, phase: int | None, joint: str | None) -> None:
+    """Invisible: posts activity signals for the open hand (see components/activity.js)."""
+    _activity(key=key, data={'url': url, 'token': token, 'hand_id': hand_id, 'phase': phase, 'joint': joint})
 
 
 def trigger_value(key: str, name: str):
@@ -282,3 +317,16 @@ def slide_player(
         },
         on_picked_change=on_pick,
     )
+
+
+def tour(key: str, run: str | None, steps: list[dict], buttons: dict, on_end: Callable[[], None]) -> dict | None:
+    """First-use guide over the page. ``run``: a new value starts it, None shows nothing. ``steps``: dicts with
+    ``target`` (key of an ``st.container``), ``title`` and ``text``. Returns the trigger ``ended`` = {run, step,
+    skipped} on the rerun after the guide was closed."""
+    res = _tour(key=key, data={'run': run, 'steps': steps, 'buttons': buttons}, on_ended_change=on_end)
+    return getattr(res, 'ended', None)
+
+
+def redirect(key: str, url: str) -> None:
+    """Send the browser to ``url`` (a route of this server, e.g. the login page)."""
+    _redirect(key=key, data={'url': url})

@@ -42,6 +42,7 @@ thesis-final = "thesis_final.cli:main"
 
 [project.optional-dependencies]
 app = [
+    "bcrypt==5.1.0",
     "openpyxl==3.1.5",
     "streamlit==1.68.0",
 ]
@@ -92,7 +93,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.isort]
-known-first-party = ["thesis_final", "sim", "components", "settings", "steps", "text_id", "ui"]
+known-first-party = ["thesis_final", "sim", "components", "settings", "steps", "text_id", "text_val", "ui", "validation"]
 known-local-folder = ["conftest"]
 
 [tool.ruff.lint.per-file-ignores]

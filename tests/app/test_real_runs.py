@@ -98,6 +98,18 @@ def test_thresholds_reproduce_calibration(run):
             assert cs.q(members if members is not None else list(range(len(S.classes)))) == cal.q[c]
 
 
+@pytest.fixture(autouse=True)
+def _local_account(tmp_path, monkeypatch):
+    """The app needs a login; the local trial account without study files opens the simulation alone."""
+    monkeypatch.setenv('THESIS_APP_DEV_USER', 'uji')
+    monkeypatch.setenv('THESIS_APP_VALIDATION_DIR', str(tmp_path))
+    import ui
+
+    ui.settings.clear()
+    yield
+    ui.settings.clear()
+
+
 def _page(selection: dict, pos: tuple[int, int] | None = None):
     from streamlit.testing.v1 import AppTest
 

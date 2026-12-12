@@ -282,14 +282,18 @@ The repository does not detect or crop joints from full radiographs; it expects 
 Trained checkpoints are not stored in this repository. Because they are derived from RAM-H1200, any
 redistribution of weights must respect the dataset license.
 
-### Simulation app
+### Simulation and expert validation app
 
-`app/` is a Streamlit page that follows one joint of the dataset through a finished run, step by step, from the
-radiograph to the conformal range, with the real numbers at every stage (user interface in Indonesian). See
+`app/` is a Streamlit app (user interface in Indonesian) with two pages: a simulation that follows one joint of the
+dataset through a finished run, step by step, from the radiograph to the conformal range, with the real numbers at
+every stage; and an expert validation page, where experts score joints blind and then review them against the
+model, with locked answers and active-time measurement. Accounts are made by a superadmin; roles are superadmin,
+expert and demo. The superadmin exports the answers by pseudonym, and `scripts/analyze_validation.py` turns an
+export into the protocol's analysis; `scripts/simulate_validation.py` makes simulated data to try it on. See
 [app/README.md](app/README.md).
 
 ```bash
-uv run --extra app --env-file .env streamlit run app/streamlit_app.py
+uv run --extra app --env-file .env streamlit run app/server.py
 ```
 
 ## Configuration
@@ -367,7 +371,7 @@ resort: `colab sessions`, then `colab stop -s <endpoint>`.
 ```bash
 uv run pytest -q                    # synthetic dataset; a few minutes on a laptop CPU
 RUN_SLOW=1 uv run pytest -q         # + reproducibility with 2 data-loader workers
-uv run --extra app pytest -q tests/app   # simulation app (app/README.md)
+uv run --extra app pytest -q tests/app   # simulation and validation app (app/README.md)
 uvx ruff@0.17.6 check . && uvx ruff@0.17.6 format --check .
 ```
 
