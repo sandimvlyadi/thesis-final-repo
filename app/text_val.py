@@ -32,12 +32,10 @@ JOINT_NAMES = {
 
 # list of hands
 LIST_TITLE = 'Daftar pasien'
-LIST_INTRO = (
-    'Pilih satu baris untuk membuka tangan yang akan dinilai. Tangan Prioritas 1 sama untuk semua ahli dan menjadi '
-    'target minimum.'
-)
-TARGET = 'Target Prioritas 1'
-TARGET_VALUE = '{done} dari {total} tangan selesai'
+LIST_CLICK = 'Klik baris untuk membuka tangan.'
+TIER_DONE = '{done} / {total}'
+TIER_PROGRESS = 'tangan selesai'
+IN_PROGRESS = ' · {n} sedang dikerjakan'
 FILTER = 'Tampilkan'
 FILTERS = {'all': 'Semua', 'P1': 'Prioritas 1', 'P2': 'Prioritas 2', 'other': 'Lainnya'}
 TIER_NAMES = {'P1': 'Prioritas 1', 'P2': 'Prioritas 2', 'other': 'Lainnya', 'practice': 'Latihan'}
@@ -47,14 +45,19 @@ COL_VISIT = 'Kunjungan'
 COL_SIDE = 'Tangan'
 COL_STATUS = 'Status'
 SIDES = {'L': 'Kiri', 'R': 'Kanan'}
-STATUS = {None: 'Belum dibuka', 'phase1': 'Fase 1', 'phase2': 'Fase 2', 'done': 'Selesai'}
+STATUS = {
+    None: 'Belum dibuka',
+    'phase1': 'Sedang dikerjakan · fase 1',
+    'phase2': 'Sedang dikerjakan · fase 2',
+    'done': 'Selesai',
+}
 
 # one hand, phase 1
 BACK = 'Daftar pasien'
-HAND_TITLE = 'Pasien {p} · {d} · Tangan {s}'
+HAND_TITLE = 'Pasien {p}'
 PHASE1 = 'Fase 1 · Penilaian buta'
 PHASE1_INTRO = 'Klik sendi pada radiograf, lalu beri skor erosi. Skor masih bisa diubah sampai penilaian buta dikirim.'
-HAND_HINT = 'Abu-abu = belum dinilai, hijau = sudah dinilai (angka = skor Anda), merah = sendi yang sedang dibuka.'
+LEGEND1 = (('neutral', 'belum dinilai'), ('green', 'sudah dinilai'), ('red', 'sedang dibuka'))
 JOINT_OF = 'Sendi {i} dari {n}'
 SCORE = 'Skor erosi'
 UNGRADABLE = 'Tidak dapat dinilai'
@@ -79,24 +82,22 @@ PHASE2_INTRO = (
     'Skor buta Anda sudah terkunci. Untuk sendi bertanda ≠ (berbeda dari grade model), pilih tetap atau revisi, '
     'lalu nilai rentang dan CAM. Sendi lain boleh ditinjau dengan cara yang sama, tetapi tidak wajib.'
 )
-HAND_HINT2 = (
-    'Biru = model yakin (rentang satu grade), kuning = perlu dicek. Angka = skor buta Anda, ≠ = berbeda dari '
-    'grade model, ✓ = jawaban lengkap, merah = sendi yang sedang dibuka.'
-)
+LEGEND2 = (('blue', 'model yakin'), ('yellow', 'perlu dicek'), ('red', 'sedang dibuka'))
+LEGEND2_MARKS = (('≠', 'berbeda dari model'), ('✓', 'lengkap'))
 BLIND = 'Skor buta Anda'
 LOCKED = 'terkunci'
 NOT_GRADED = 'tidak dapat dinilai'
 MODEL_GRADE = 'Grade model'
 MODEL_RANGE = 'Rentang model'
-FLAG_TEXT = {
-    'blue': 'Biru: model yakin, rentangnya hanya satu grade.',
-    'yellow': 'Kuning: perlu dicek, rentangnya lebih dari satu grade.',
-}
-DIFFERS = 'Skor buta Anda berbeda dari grade model.'
-COL_GRADE = 'Grade'
-COL_PROB = 'Probabilitas'
-COL_IN_RANGE = 'Dalam rentang'
-NO_GRADE4 = 'Model tidak punya grade 4 karena grade ini tidak ada di data latih.'
+FLAG_BADGE = {'blue': 'Biru · model yakin', 'yellow': 'Kuning · perlu dicek'}
+DIFFERS = '≠ Berbeda dari model'
+SAME = '= Sama dengan model'
+RANGE_OF = 'rentang {r}'
+PROBS = 'Probabilitas model per grade'
+NO_GRADE4 = 'tidak ada di model'
+NO_GRADE4_HELP = 'Model tidak punya grade 4 karena grade ini tidak ada di data latih.'
+MARK_MODEL = 'model'
+MARK_YOU = 'Anda'
 REQUIRED = '(wajib)'
 OPTIONAL = '(opsional)'
 DECISION = 'Keputusan {r}'
@@ -108,7 +109,6 @@ YES_NO = {True: 'Ya', False: 'Tidak'}
 CAM_RATING = 'CAM menyorot area yang relevan? {r}'
 CAM_SCALE = '1 = sama sekali tidak relevan, 5 = sangat relevan.'
 CAM_LABEL = 'CAM grade {g}'
-CAM_NOTE = 'CAM: bagian ROI yang paling menaikkan skor model untuk grade tersebut. Nyalakan lewat kotak centang.'
 PROGRESS2 = '{n} dari {total} sendi berbeda sudah lengkap'
 NOTE = 'Catatan untuk tangan ini (opsional)'
 FINISH = 'Tandai selesai'
@@ -124,7 +124,70 @@ COL_RANGE = 'Rentang'
 COL_DECISION = 'Keputusan'
 COL_FINAL = 'Skor akhir'
 DECISION_NAMES = {None: '–', 'keep': 'Tetap', 'revise': 'Revisi'}
-ROI_TOOLS = 'Zoom dan kontras hanya mengubah tampilan, tidak mengubah citra.'
+
+# first-use guide: one tour per phase, shown once per account and on demand
+GUIDE = 'Panduan'
+GUIDE_HELP = 'Putar ulang panduan singkat layar ini.'
+GUIDE_BUTTONS = {'prev': 'Sebelumnya', 'next': 'Berikutnya', 'done': 'Selesai', 'skip': 'Lewati'}
+TOUR1 = (
+    (
+        'tour_hand',
+        'Radiograf dan kotak sendi',
+        'Setiap kotak adalah satu sendi. Klik kotak untuk membuka sendinya. Warna kotak menunjukkan statusnya: '
+        'abu-abu belum dinilai, hijau sudah dinilai (angkanya skor Anda), merah sendi yang sedang dibuka.',
+    ),
+    (
+        'tour_roi',
+        'Pengaturan tampilan',
+        'ROI sendi yang sedang dibuka. Perbesar dengan slider zoom atau scroll, geser dengan menarik gambar, atur '
+        'kecerahan dan kontras. Semua ini hanya mengubah tampilan, bukan citranya. "Reset tampilan" mengembalikan '
+        'semuanya.',
+    ),
+    (
+        'tour_score',
+        'Skoring',
+        'Pilih skor erosi 0–5, atau centang "Tidak dapat dinilai". Keyakinan boleh dikosongkan. "Berikutnya" '
+        'membuka sendi berikutnya yang belum dinilai. Definisi grade ada di bagian paling bawah panel ini.',
+    ),
+    (
+        'tour_submit',
+        'Kirim penilaian buta',
+        'Tombol ini aktif setelah ke-16 sendi dinilai. Setelah dikirim, skor fase 1 terkunci, lalu fase 2 '
+        'menampilkan keluaran model.',
+    ),
+)
+TOUR2 = (
+    (
+        'tour_hand',
+        'Warna dari model',
+        'Bingkai biru: model yakin, rentangnya satu grade. Kuning: perlu dicek, rentangnya lebih dari satu grade. '
+        'Angka adalah skor buta Anda, ≠ menandai sendi yang berbeda dari model, ✓ jawaban yang sudah lengkap.',
+    ),
+    (
+        'tour_model',
+        'Skor Anda dan model',
+        'Skor buta Anda (terkunci) di samping grade dan rentang model. Rentang adalah grade yang masih mungkin menurut '
+        'model, dengan cakupan 90%.',
+    ),
+    (
+        'tour_roi',
+        'CAM dan probabilitas',
+        'Nyalakan CAM lewat kotak centang: bagian ROI yang paling menaikkan skor model untuk grade tersebut (biru '
+        'rendah, merah tinggi). Grafik di bawahnya menunjukkan probabilitas model per grade; bar berwarna = di dalam '
+        'rentang.',
+    ),
+    (
+        'tour_review',
+        'Tinjauan',
+        'Untuk sendi bertanda ≠, ketiga pertanyaan ini wajib: tetap atau revisi skor, apakah rentangnya masuk akal, '
+        'dan seberapa relevan CAM-nya. Untuk sendi lain boleh diisi, tidak wajib.',
+    ),
+    (
+        'tour_submit',
+        'Selesai',
+        'Tombol ini aktif setelah semua sendi bertanda ≠ lengkap. Setelah ditandai selesai, jawaban fase 2 terkunci.',
+    ),
+)
 
 # SvdH erosion grades (to be checked against the scoring reference before the protocol is locked)
 GRADES_TITLE = 'Definisi grade erosi SvdH'

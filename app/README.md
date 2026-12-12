@@ -78,7 +78,8 @@ uv run --extra app python scripts/make_model_outputs.py    # model outputs exper
 `validation/store.py` enforces the locking rules whatever the page does, and writes every change to the event log.
 Active and idle time come from that log (`validation/timing.py`): the page posts a heartbeat every 15 s while the
 tab is visible and the expert is active, and a signal when the tab is hidden or shown; a gap longer than the idle
-threshold (120 s by default) or after the tab was hidden counts as idle. Every answer is linked to its context: the
+threshold (120 s by default) or after the tab was hidden counts as idle. Time in the first-use guide (one per phase,
+shown once per account and again on "Panduan") is counted apart. Every answer is linked to its context: the
 protocol version, the app commit, the model run, seed and weights hash, and the priority-list digest.
 
 Login comes later. Until then the page runs only with a local trial account named by `THESIS_APP_DEV_USER`, a

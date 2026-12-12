@@ -148,9 +148,14 @@ export default function (component) {
       VIEW.camAlpha = Number(alpha.value);
       draw();
     });
+    // colour bar of the jet map: low on the left, high on the right
     const scale = document.createElement('span');
     scale.className = 'roi-cam-scale';
-    scale.textContent = 'biru = rendah · merah = tinggi';
+    const ramp = document.createElement('span');
+    ramp.className = 'roi-cam-ramp';
+    const stops = Array.from({ length: 9 }, (_, k) => `${jet(k / 8)} ${(k / 8) * 100}%`);
+    ramp.style.background = `linear-gradient(to right, ${stops.join(', ')})`;
+    scale.append(document.createTextNode('rendah'), ramp, document.createTextNode('tinggi'));
     wrap.append(head, alpha, scale);
     bar.appendChild(wrap);
   }

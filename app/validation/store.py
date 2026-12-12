@@ -565,6 +565,12 @@ class Store:
         with self._tx() as db:
             self._event(db, user_id, kind, hand_id, phase, joint, payload, session, client_ts)
 
+    def has_event(self, user_id: int, kind: str, phase: int | None = None) -> bool:
+        """Whether the user ever logged an event of this kind (in this phase), e.g. a finished guide."""
+        sql = 'SELECT 1 FROM events WHERE user_id = ? AND kind = ?' + (' AND phase = ?' if phase is not None else '')
+        args = (user_id, kind) + ((phase,) if phase is not None else ())
+        return bool(self._rows(sql + ' LIMIT 1', args))
+
     def events(self, hand_id: int | None = None, user_id: int | None = None) -> list[dict]:
         where, args = [], []
         if hand_id is not None:

@@ -22,8 +22,8 @@ from validation.store import Store
 
 def report(db: Store, threshold: float) -> None:
     print(f'\nidle threshold {threshold:g} s')
-    head = ('user', 'hand', 'status', 'ph', 'total', 'active', 'idle', 'ep', 'ses')
-    print('{:<14} {:<34} {:<7} {:>2} {:>7} {:>7} {:>7} {:>3} {:>3}'.format(*head))
+    head = ('user', 'hand', 'status', 'ph', 'total', 'active', 'idle', 'guide', 'ep', 'ses')
+    print('{:<14} {:<34} {:<7} {:>2} {:>7} {:>7} {:>7} {:>6} {:>3} {:>3}'.format(*head))
     per_joint: dict[int, list[float]] = {1: [], 2: []}
     for u in db.users():
         for h in db.hands(u['id']):
@@ -34,7 +34,7 @@ def report(db: Store, threshold: float) -> None:
                     continue
                 print(
                     f'{u["username"]:<14} {h["case_name"]:<34} {h["status"]:<7} {phase:>2} {t.total:>7.0f} '
-                    f'{t.active:>7.0f} {t.idle:>7.0f} {t.idle_episodes:>3} {t.sessions:>3}'
+                    f'{t.active:>7.0f} {t.idle:>7.0f} {t.guide:>6.0f} {t.idle_episodes:>3} {t.sessions:>3}'
                 )
                 per_joint[phase] += list(timing.joint_times(events, h['id'], phase, threshold).values())
     for phase, values in per_joint.items():

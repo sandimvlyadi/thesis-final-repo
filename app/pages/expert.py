@@ -3,13 +3,15 @@
 
 from __future__ import annotations
 
+import time
+
 import pandas as pd
 import streamlit as st
 
 import text_val as T
-from components import activity, clicked_value, hand_view, roi_view
+from components import activity, clicked_value, hand_view, roi_view, tour, trigger_value
 from ui import fmt_date, grey, settings, split_index
-from validation import web
+from validation import view, web
 from validation.activity import grant
 from validation.store import Store
 
@@ -39,25 +41,71 @@ def signals(hand_id: int | None = None, phase: int | None = None, joint: str | N
     activity('v_activity', ACTIVITY_URL, st.session_state['v_token'], hand_id, phase, joint)
 
 
+def html(text: str) -> None:
+    st.html(text)
+
+
+# ------------------------------------------------------------------ first-use guide
+
+
+def _guide_key(phase: int) -> str:
+    return f'v_guide{phase}'
+
+
+def replay_guide(phase: int) -> None:
+    st.session_state[_guide_key(phase)] = f'{SID}-{phase}-{time.time():.3f}'
+
+
+def guide(hid: int, phase: int) -> None:
+    """Run the phase's guide the first time this account sees the phase, and whenever "Panduan" is pressed."""
+    k = _guide_key(phase)
+    if k not in st.session_state:
+        st.session_state[k] = None if DB.has_event(USER['id'], 'tour_end', phase) else f'{SID}-{phase}-0'
+    run = st.session_state[k]
+    if run and st.session_state.get('v_guide_logged') != run:
+        DB.log(USER['id'], 'tour_start', hid, phase, payload={'run': run}, session=SID)
+        st.session_state['v_guide_logged'] = run
+
+    def ended() -> None:
+        v = trigger_value(f'v_tour{phase}', 'ended')
+        if v and v.get('run') == st.session_state.get(k):
+            DB.log(USER['id'], 'tour_end', hid, phase, payload=v, session=SID)
+            st.session_state[k] = None
+
+    steps = [{'target': a, 'title': b, 'text': c} for a, b, c in (T.TOUR1 if phase == 1 else T.TOUR2)]
+    tour(f'v_tour{phase}', run, steps, T.GUIDE_BUTTONS, on_end=ended)
+
+
 # ------------------------------------------------------------------ list of hands
 
 
+STATUS_CSS = {
+    'done': 'background-color: rgba(81, 207, 102, 0.28)',
+    'phase1': 'background-color: rgba(252, 196, 25, 0.28)',
+    'phase2': 'background-color: rgba(252, 196, 25, 0.28)',
+}
+
+
 def _open_selected() -> None:
-    sel = st.session_state['v_table'].selection.rows
+    """A click on any cell opens that row's hand (single-cell selection: no checkbox column)."""
+    cells = st.session_state['v_table'].selection.cells
     shown = st.session_state.get('v_shown', [])
-    if sel and sel[0] < len(shown):
-        st.query_params['hand'] = shown[sel[0]]
+    if cells and cells[0][0] < len(shown):
+        st.query_params['hand'] = shown[cells[0][0]]
 
 
 def list_page() -> None:
     signals()
     st.title(T.LIST_TITLE)
-    st.caption(T.LIST_INTRO)
     mine = {h['case_name']: h for h in DB.hands(USER['id'])}
-    p1 = [r for r in ROWS if r.tier == 'P1']
-    done = sum(mine.get(r.case, {}).get('status') == 'done' for r in p1)
-    st.metric(T.TARGET, T.TARGET_VALUE.format(done=done, total=len(p1)))
-    st.progress(done / len(p1) if p1 else 0.0)
+    for col, tier in zip(st.columns(3), ('P1', 'P2', 'other'), strict=True):
+        status = [mine.get(r.case, {}).get('status') for r in ROWS if r.tier == tier]
+        done = status.count('done')
+        busy = sum(s in ('phase1', 'phase2') for s in status)
+        with col:
+            st.metric(T.TIER_NAMES[tier], T.TIER_DONE.format(done=done, total=len(status)))
+            text = T.TIER_PROGRESS + (T.IN_PROGRESS.format(n=busy) if busy else '')
+            st.progress(done / len(status) if status else 0.0, text=text)
 
     which = st.segmented_control(
         T.FILTER,
@@ -69,22 +117,25 @@ def list_page() -> None:
     )
     rows = [r for r in ROWS if which in (None, 'all') or r.tier == which]
     st.session_state['v_shown'] = [r.case for r in rows]
+    status = [mine.get(r.case, {}).get('status') for r in rows]
     table = pd.DataFrame(
         {
             T.COL_TIER: [T.TIER_NAMES[r.tier] for r in rows],
             T.COL_PATIENT: [r.patient for r in rows],
             T.COL_VISIT: [fmt_date(r.date) for r in rows],
             T.COL_SIDE: [T.SIDES[r.side] for r in rows],
-            T.COL_STATUS: [T.STATUS[mine.get(r.case, {}).get('status')] for r in rows],
+            T.COL_STATUS: [T.STATUS[s] for s in status],
         }
     )
+    styled = table.style.apply(lambda _: [STATUS_CSS.get(s, '') for s in status], subset=[T.COL_STATUS])
+    st.caption(T.LIST_CLICK)
     st.dataframe(
-        table,
+        styled,
         hide_index=True,
         width='stretch',
         height=min(620, 38 + 35 * len(rows)),
         on_select=_open_selected,
-        selection_mode='single-row',
+        selection_mode='single-cell',
         key='v_table',
     )
 
@@ -165,13 +216,13 @@ def phase1(hid: int, row: web.HandRow) -> None:
             if picked:
                 _select(hid, picked)
 
-        hand_view('v_hand', grey(str(hand.hand_path)), boxes, joint, on_click=on_click, max_height=560)
-        st.caption(T.HAND_HINT)
+        with st.container(key='tour_hand'):
+            hand_view('v_hand', grey(str(hand.hand_path)), boxes, joint, on_click=on_click, max_height=560)
+            html(view.legend(T.LEGEND1))
 
     i = order.index(joint)
-    with mid:
+    with mid, st.container(key='tour_roi'):
         roi_view('v_roi', grey(str(hand.joints[joint].roi_path)), f'ROI {joint}', size=440)
-        st.caption(T.ROI_TOOLS)
 
     with right:
         st.markdown(f'#### {joint} · {T.JOINT_NAMES[joint]}')
@@ -183,44 +234,49 @@ def phase1(hid: int, row: web.HandRow) -> None:
             st.session_state[ks] = sc['score'] if sc else None
             st.session_state[ku] = bool(sc['ungradable']) if sc else False
             st.session_state[kc] = sc['confidence'] if sc else None
-        st.segmented_control(T.SCORE, SCORE_OPTIONS, key=ks, on_change=_save, args=(hid, joint, 'score'))
-        st.checkbox(T.UNGRADABLE, key=ku, on_change=_save, args=(hid, joint, 'ungradable'))
-        st.segmented_control(
-            T.CONFIDENCE,
-            list(T.CONFIDENCE_NAMES),
-            format_func=T.CONFIDENCE_NAMES.get,
-            key=kc,
-            on_change=_save,
-            args=(hid, joint),
-        )
-        prev_col, next_col = st.columns(2)
-        prev_col.button(
-            T.PREV,
-            icon=':material/arrow_back:',
-            width='stretch',
-            disabled=i == 0,
-            on_click=_select,
-            args=(hid, order[max(i - 1, 0)]),
-        )
-        later = order[i + 1 :] + order[:i]
-        nxt = next((j for j in later if not _answered(scores.get(j))), order[(i + 1) % len(order)])
-        next_col.button(
-            T.NEXT, icon=':material/arrow_forward:', type='primary', width='stretch', on_click=_select, args=(hid, nxt)
-        )
-        with st.expander(T.GRADES_TITLE):
-            st.markdown(T.GRADES_TEXT)
+        with st.container(key='tour_score'):
+            st.segmented_control(T.SCORE, SCORE_OPTIONS, key=ks, on_change=_save, args=(hid, joint, 'score'))
+            st.checkbox(T.UNGRADABLE, key=ku, on_change=_save, args=(hid, joint, 'ungradable'))
+            st.segmented_control(
+                T.CONFIDENCE,
+                list(T.CONFIDENCE_NAMES),
+                format_func=T.CONFIDENCE_NAMES.get,
+                key=kc,
+                on_change=_save,
+                args=(hid, joint),
+            )
+            prev_col, next_col = st.columns(2)
+            prev_col.button(
+                T.PREV,
+                icon=':material/arrow_back:',
+                width='stretch',
+                disabled=i == 0,
+                on_click=_select,
+                args=(hid, order[max(i - 1, 0)]),
+            )
+            later = order[i + 1 :] + order[:i]
+            nxt = next((j for j in later if not _answered(scores.get(j))), order[(i + 1) % len(order)])
+            next_col.button(
+                T.NEXT,
+                icon=':material/arrow_forward:',
+                type='primary',
+                width='stretch',
+                on_click=_select,
+                args=(hid, nxt),
+            )
+            with st.expander(T.GRADES_TITLE):
+                st.markdown(T.GRADES_TEXT)
 
     st.divider()
     n_done = sum(_answered(scores.get(j)) for j in order)
-    st.progress(n_done / len(order), text=T.PROGRESS.format(n=n_done, total=len(order)))
-    if st.button(
-        T.SUBMIT,
-        type='primary',
-        icon=':material/lock:',
-        disabled=n_done < len(order),
-        help=T.SUBMIT_HELP,
-    ):
+    with st.container(key='tour_submit'):
+        st.progress(n_done / len(order), text=T.PROGRESS.format(n=n_done, total=len(order)))
+        submit = st.button(
+            T.SUBMIT, type='primary', icon=':material/lock:', disabled=n_done < len(order), help=T.SUBMIT_HELP
+        )
+    if submit:
         _confirm(hid, row.case, order)
+    guide(hid, 1)
 
 
 # ------------------------------------------------------------------ phase 2
@@ -295,11 +351,12 @@ def phase2(hid: int, row: web.HandRow) -> None:
             if picked:
                 _select(hid, picked, 2)
 
-        hand_view('v_hand2', grey(str(hand.hand_path)), boxes, joint, on_click=on_click, max_height=560)
-        st.caption(T.HAND_HINT2)
+        with st.container(key='tour_hand'):
+            hand_view('v_hand2', grey(str(hand.hand_path)), boxes, joint, on_click=on_click, max_height=560)
+            html(view.legend(T.LEGEND2, T.LEGEND2_MARKS))
 
     i = order.index(joint)
-    with mid:
+    with mid, st.container(key='tour_roi'):
         k = MO.classes.index(r['model_grade'])
         cam = MO.cam[MO.index(row.case, joint)][k]
         roi_view(
@@ -310,31 +367,42 @@ def phase2(hid: int, row: web.HandRow) -> None:
             cam=cam,
             cam_label=T.CAM_LABEL.format(g=r['model_grade']),
         )
-        st.caption(T.CAM_NOTE)
-        probs = pd.DataFrame(
-            {
-                T.COL_GRADE: [str(g) for g in r['model_probs']],
-                T.COL_PROB: list(r['model_probs'].values()),
-                T.COL_IN_RANGE: ['✓' if r['range_lo'] <= g <= r['range_hi'] else '' for g in r['model_probs']],
-            }
+        html(
+            view.prob_bars(
+                r['model_probs'],
+                r['range_lo'],
+                r['range_hi'],
+                r['model_grade'],
+                r['blind_score'],
+                r['flag'],
+                T.PROBS,
+                T.NO_GRADE4,
+                T.NO_GRADE4_HELP,
+                T.MARK_MODEL,
+                T.MARK_YOU,
+            )
         )
-        st.dataframe(
-            probs,
-            hide_index=True,
-            width='stretch',
-            column_config={T.COL_PROB: st.column_config.ProgressColumn(format='percent', min_value=0, max_value=1)},
-        )
-        st.caption(T.NO_GRADE4)
 
     with right:
         st.markdown(f'#### {joint} · {T.JOINT_NAMES[joint]}')
         st.caption(T.JOINT_OF.format(i=i + 1, n=len(order)))
-        rng = _range_text(r['range_lo'], r['range_hi'])
-        st.markdown(
-            f'{T.BLIND}: **{_blind_text(r["blind_score"])}** ({T.LOCKED})  \n'
-            f'{T.MODEL_GRADE}: **{r["model_grade"]}** · {T.MODEL_RANGE}: **{rng}**'
-        )
-        st.caption(T.FLAG_TEXT[r['flag']] + (' ' + T.DIFFERS if r['differs'] else ''))
+        blind = r['blind_score']
+        with st.container(key='tour_model'):
+            html(
+                view.score_cards(
+                    '–' if blind is None else str(blind),
+                    T.BLIND,
+                    T.LOCKED if blind is not None else f'{T.NOT_GRADED} · {T.LOCKED}',
+                    r['model_grade'],
+                    T.MODEL_GRADE,
+                    T.RANGE_OF.format(r=_range_text(r['range_lo'], r['range_hi'])),
+                    r['flag'],
+                    T.FLAG_BADGE[r['flag']],
+                    bool(r['differs']),
+                    T.DIFFERS,
+                    T.SAME,
+                )
+            )
 
         req = T.REQUIRED if r['differs'] else T.OPTIONAL
         kd, kr, kk, km = _keys2(hid, joint)
@@ -343,33 +411,36 @@ def phase2(hid: int, row: web.HandRow) -> None:
             st.session_state[kr] = r['revised_score']
             st.session_state[kk] = None if r['range_ok'] is None else bool(r['range_ok'])
             st.session_state[km] = r['cam_rating']
-        keep = T.KEEP.format(s=_blind_text(r['blind_score']))
-        st.segmented_control(
-            T.DECISION.format(r=req),
-            ['keep', 'revise'],
-            format_func=lambda v: keep if v == 'keep' else T.REVISE,
-            key=kd,
-            on_change=_save2,
-            args=(hid, joint),
-        )
-        if st.session_state.get(kd) == 'revise':
+        with st.container(key='tour_review'):
+            keep = T.KEEP.format(s=_blind_text(r['blind_score']))
             st.segmented_control(
-                T.REVISED,
-                [g for g in SCORE_OPTIONS if g != r['blind_score']],
-                key=kr,
+                T.DECISION.format(r=req),
+                ['keep', 'revise'],
+                format_func=lambda v: keep if v == 'keep' else T.REVISE,
+                key=kd,
                 on_change=_save2,
                 args=(hid, joint),
             )
-        st.segmented_control(
-            T.RANGE_OK.format(r=req),
-            [True, False],
-            format_func=T.YES_NO.get,
-            key=kk,
-            on_change=_save2,
-            args=(hid, joint),
-        )
-        st.segmented_control(T.CAM_RATING.format(r=req), [1, 2, 3, 4, 5], key=km, on_change=_save2, args=(hid, joint))
-        st.caption(T.CAM_SCALE)
+            if st.session_state.get(kd) == 'revise':
+                st.segmented_control(
+                    T.REVISED,
+                    [g for g in SCORE_OPTIONS if g != r['blind_score']],
+                    key=kr,
+                    on_change=_save2,
+                    args=(hid, joint),
+                )
+            st.segmented_control(
+                T.RANGE_OK.format(r=req),
+                [True, False],
+                format_func=T.YES_NO.get,
+                key=kk,
+                on_change=_save2,
+                args=(hid, joint),
+            )
+            st.segmented_control(
+                T.CAM_RATING.format(r=req), [1, 2, 3, 4, 5], key=km, on_change=_save2, args=(hid, joint)
+            )
+            st.caption(T.CAM_SCALE)
         prev_col, next_col = st.columns(2)
         prev_col.button(
             T.PREV,
@@ -393,10 +464,15 @@ def phase2(hid: int, row: web.HandRow) -> None:
     st.divider()
     n_diff = sum(reviews[j]['differs'] == 1 for j in order)
     n_ok = n_diff - len(todo)
-    st.progress(n_ok / n_diff if n_diff else 1.0, text=T.PROGRESS2.format(n=n_ok, total=n_diff))
-    st.text_area(T.NOTE, key=f'v_note_{hid}', height=80)
-    if st.button(T.FINISH, type='primary', icon=':material/task_alt:', disabled=bool(todo), help=T.FINISH_HELP):
+    with st.container(key='tour_submit'):
+        st.progress(n_ok / n_diff if n_diff else 1.0, text=T.PROGRESS2.format(n=n_ok, total=n_diff))
+        st.text_area(T.NOTE, key=f'v_note_{hid}', height=80)
+        finish = st.button(
+            T.FINISH, type='primary', icon=':material/task_alt:', disabled=bool(todo), help=T.FINISH_HELP
+        )
+    if finish:
         _confirm_finish(hid)
+    guide(hid, 2)
 
 
 def summary(hid: int, row: web.HandRow) -> None:
@@ -427,7 +503,8 @@ def summary(hid: int, row: web.HandRow) -> None:
 
 
 def hand_page(row: web.HandRow) -> None:
-    st.button(T.BACK, icon=':material/arrow_back:', on_click=_back)
+    back, guide_col = st.columns([5, 1])
+    back.button(T.BACK, icon=':material/arrow_back:', on_click=_back)
     if st.session_state.get('v_opened') != row.case:
         ctx = web.context_id(DB, DOC, MO)
         hid = DB.start_hand(USER['id'], row.case, row.patient, row.visit, row.side, row.tier, ctx, session=SID)
@@ -435,8 +512,19 @@ def hand_page(row: web.HandRow) -> None:
         st.session_state.pop('v_joint', None)
     hid = st.session_state['v_hid']
     h = DB.hand(hid)
-    title = T.HAND_TITLE.format(p=row.patient, d=fmt_date(row.date), s=T.SIDES[row.side].lower())
-    st.markdown(f'### {title} · {T.TIER_NAMES[row.tier]}')
+    phase = {'phase1': 1, 'phase2': 2}.get(h['status'])
+    if phase:
+        with guide_col:
+            st.button(
+                T.GUIDE,
+                icon=':material/help:',
+                help=T.GUIDE_HELP,
+                on_click=replay_guide,
+                args=(phase,),
+                key='v_guide_btn',
+                width='stretch',
+            )
+    st.markdown(f'### {T.HAND_TITLE.format(p=row.patient)} · {T.TIER_NAMES[row.tier]}')
     if h['status'] == 'phase1':
         phase1(hid, row)
     elif h['status'] == 'phase2':

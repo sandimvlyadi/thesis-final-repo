@@ -59,7 +59,11 @@ def test_list_shows_priority_one_first(vdir):
     table = at.dataframe[0].value
     assert list(table['Prioritas'][:2]) == ['Prioritas 1', 'Prioritas 1']
     assert len(table) == 267
-    assert at.metric[0].value == '0 dari 2 tangan selesai'
+    assert [(m.label, m.value) for m in at.metric] == [
+        ('Prioritas 1', '0 / 2'),
+        ('Prioritas 2', '0 / 20'),
+        ('Lainnya', '0 / 245'),
+    ]
 
 
 @needs_files
@@ -131,6 +135,8 @@ def test_review_with_model_then_finish(vdir):
     _button(at, 'Ya, selesai').click().run()
     assert not at.exception
     assert db.hand(hand['id'])['status'] == 'done'
+    kinds = [e['kind'] for e in db.events(hand_id=hand['id'])]
+    assert kinds.count('tour_start') == 2  # the guide of each phase opens once for a new account
     reviews = db.phase2(hand['id'])
     assert sum(r['decision'] == 'revise' for r in reviews.values()) == 1
     assert at.success[0].value.startswith('Tangan ini sudah selesai')

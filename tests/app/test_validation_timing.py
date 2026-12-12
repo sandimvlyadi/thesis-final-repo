@@ -52,3 +52,23 @@ def test_joint_time_runs_from_opening_to_last_answer():
 def test_phase2_answers_are_reviews():
     ev = [_ev(0, 'open_joint', 'A', phase=2), _ev(8, 'review', 'A', phase=2), _ev(12, 'score', 'A', phase=2)]
     assert joint_times(ev, 1, 2) == {'A': 8.0}
+
+
+def test_guide_time_is_counted_apart():
+    ev = [
+        _ev(0, 'open_hand'),
+        _ev(5, 'tour_start'),
+        _ev(20, 'heartbeat'),
+        _ev(40, 'tour_end'),
+        _ev(50, 'open_joint', 'IP'),
+        _ev(60, 'score', 'IP'),
+    ]
+    t = phase_time(ev, 1, 1)
+    assert (t.active, t.guide, t.idle) == (25.0, 35.0, 0.0)
+    assert joint_times(ev, 1, 1) == {'IP': 10.0}
+
+
+def test_guide_without_end_stops_at_the_next_answer():
+    ev = [_ev(0, 'tour_start'), _ev(30, 'heartbeat'), _ev(50, 'open_joint', 'IP'), _ev(70, 'score', 'IP')]
+    t = phase_time(ev, 1, 1)
+    assert (t.guide, t.active) == (50.0, 20.0)

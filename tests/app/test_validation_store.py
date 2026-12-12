@@ -187,3 +187,12 @@ def test_reopen_keeps_data(tmp_path):
     uid = s1.create_user('a', 'A', 'h', 'expert')
     s2 = Store(tmp_path / 'v.sqlite')
     assert s2.user(uid)['username'] == 'a'
+
+
+def test_has_event_per_kind_and_phase(tmp_path):
+    db = Store(tmp_path / 'v.sqlite')
+    u = db.create_user('a', 'A', 'h', 'expert')
+    assert not db.has_event(u, 'tour_end', 1)
+    db.log(u, 'tour_end', None, 1)
+    assert db.has_event(u, 'tour_end', 1) and db.has_event(u, 'tour_end')
+    assert not db.has_event(u, 'tour_end', 2)

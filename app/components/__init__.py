@@ -70,7 +70,8 @@ table.vg.compact td { padding: 2px 4px; min-width: 0; }
 .roi-ctl input { width: 120px; }
 .roi-cam span:first-child { display: flex; align-items: center; gap: 4px; }
 .roi-cam input[type=checkbox] { width: auto; margin: 0; }
-.roi-cam-scale { font-size: 0.72rem; opacity: 0.7; }
+.roi-cam-scale { display: flex; align-items: center; gap: 5px; font-size: 0.72rem; opacity: 0.85; }
+.roi-cam-ramp { display: inline-block; width: 72px; height: 9px; border-radius: 2px; }
 .tiles-root { display: grid; gap: 12px; }
 .tile { position: relative; margin: 0; outline: none; }
 .tile img { display: block; width: 100%; height: auto; border-radius: 4px; }
@@ -97,6 +98,7 @@ _roi = st.components.v2.component(
     'thesis_app.roi_view', css=_CSS, js=(_DIR / 'roi_view.js').read_text(encoding='utf-8')
 )
 _activity = st.components.v2.component('thesis_app.activity', js=(_DIR / 'activity.js').read_text(encoding='utf-8'))
+_tour = st.components.v2.component('thesis_app.tour', js=(_DIR / 'tour.js').read_text(encoding='utf-8'))
 _values = st.components.v2.component(
     'thesis_app.value_grid', css=_CSS, js=(_DIR / 'value_grid.js').read_text(encoding='utf-8')
 )
@@ -314,3 +316,11 @@ def slide_player(
         },
         on_picked_change=on_pick,
     )
+
+
+def tour(key: str, run: str | None, steps: list[dict], buttons: dict, on_end: Callable[[], None]) -> dict | None:
+    """First-use guide over the page. ``run``: a new value starts it, None shows nothing. ``steps``: dicts with
+    ``target`` (key of an ``st.container``), ``title`` and ``text``. Returns the trigger ``ended`` = {run, step,
+    skipped} on the rerun after the guide was closed."""
+    res = _tour(key=key, data={'run': run, 'steps': steps, 'buttons': buttons}, on_ended_change=on_end)
+    return getattr(res, 'ended', None)
