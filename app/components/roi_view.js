@@ -1,8 +1,15 @@
 // Joint ROI viewer for experts (st.components.v2): zoom, pan, brightness and contrast, all in the browser.
-// data = {src, label, size}. Sends nothing back: viewing never changes an answer and never triggers a rerun.
+// data = {src, label, size, cam}. cam (optional) = {grid: 7x7 values in 0..1, label}: a blocky overlay the expert
+// can switch on, drawn cell by cell over the whole ROI (the model sees the ROI stretched to its input). Sends nothing back: viewing never changes an answer and never triggers a rerun.
 // The settings live in a module-level object, so they survive reruns. Brightness and contrast stay the same from
 // joint to joint until the expert presses reset; zoom and pan start again (whole ROI) on every new joint.
-const VIEW = { zoom: 1, bright: 100, contrast: 100, cx: 0.5, cy: 0.5, src: null };
+const VIEW = { zoom: 1, bright: 100, contrast: 100, cx: 0.5, cy: 0.5, src: null, camOn: false, camAlpha: 45 };
+
+// OpenCV-like jet colour map, v in 0..1
+function jet(v) {
+  const c = (x) => Math.round(255 * Math.min(1, Math.max(0, x)));
+  return `rgb(${c(1.5 - Math.abs(4 * v - 3))}, ${c(1.5 - Math.abs(4 * v - 2))}, ${c(1.5 - Math.abs(4 * v - 1))})`;
+}
 
 export default function (component) {
   const { data, parentElement } = component;
@@ -45,8 +52,30 @@ export default function (component) {
     const s = Math.min(canvas.width / vw, canvas.height / vh);
     const dw = vw * s;
     const dh = vh * s;
-    ctx.drawImage(img, sx, sy, vw, vh, (canvas.width - dw) / 2, (canvas.height - dh) / 2, dw, dh);
+    const ox = (canvas.width - dw) / 2;
+    const oy = (canvas.height - dh) / 2;
+    ctx.drawImage(img, sx, sy, vw, vh, ox, oy, dw, dh);
     ctx.filter = 'none';
+    if (data.cam && VIEW.camOn) {
+      const g = data.cam.grid;
+      const n = g.length;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(ox, oy, dw, dh);
+      ctx.clip();
+      ctx.globalAlpha = VIEW.camAlpha / 100;
+      for (let i = 0; i < n; i++) {
+        for (let j = 0; j < g[i].length; j++) {
+          const x0 = ((j * w) / g[i].length - sx) * s + ox;
+          const x1 = (((j + 1) * w) / g[i].length - sx) * s + ox;
+          const y0 = ((i * h) / n - sy) * s + oy;
+          const y1 = (((i + 1) * h) / n - sy) * s + oy;
+          ctx.fillStyle = jet(g[i][j]);
+          ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+        }
+      }
+      ctx.restore();
+    }
   };
   img.onload = draw;
   img.src = data.src;
@@ -98,6 +127,33 @@ export default function (component) {
   slider('Zoom', 'zoom', 1, 4, 0.25, '');
   slider('Kecerahan', 'bright', 50, 200, 5, '%');
   slider('Kontras', 'contrast', 50, 300, 5, '%');
+
+  if (data.cam) {
+    const wrap = document.createElement('label');
+    wrap.className = 'roi-ctl roi-cam';
+    const head = document.createElement('span');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = VIEW.camOn;
+    head.append(box, document.createTextNode(` ${data.cam.label || 'CAM'}`));
+    const alpha = document.createElement('input');
+    Object.assign(alpha, { type: 'range', min: 10, max: 90, step: 5, value: VIEW.camAlpha });
+    alpha.disabled = !VIEW.camOn;
+    box.addEventListener('change', () => {
+      VIEW.camOn = box.checked;
+      alpha.disabled = !box.checked;
+      draw();
+    });
+    alpha.addEventListener('input', () => {
+      VIEW.camAlpha = Number(alpha.value);
+      draw();
+    });
+    const scale = document.createElement('span');
+    scale.className = 'roi-cam-scale';
+    scale.textContent = 'biru = rendah · merah = tinggi';
+    wrap.append(head, alpha, scale);
+    bar.appendChild(wrap);
+  }
 
   const reset = document.createElement('button');
   reset.type = 'button';

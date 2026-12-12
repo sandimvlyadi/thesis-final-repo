@@ -68,6 +68,9 @@ table.vg.compact td { padding: 2px 4px; min-width: 0; }
 .roi-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 8px 0 4px; }
 .roi-ctl { display: flex; flex-direction: column; font: 0.8rem system-ui, sans-serif; gap: 2px; }
 .roi-ctl input { width: 120px; }
+.roi-cam span:first-child { display: flex; align-items: center; gap: 4px; }
+.roi-cam input[type=checkbox] { width: auto; margin: 0; }
+.roi-cam-scale { font-size: 0.72rem; opacity: 0.7; }
 .tiles-root { display: grid; gap: 12px; }
 .tile { position: relative; margin: 0; outline: none; }
 .tile img { display: block; width: 100%; height: auto; border-radius: 4px; }
@@ -93,6 +96,7 @@ _slide = st.components.v2.component(
 _roi = st.components.v2.component(
     'thesis_app.roi_view', css=_CSS, js=(_DIR / 'roi_view.js').read_text(encoding='utf-8')
 )
+_activity = st.components.v2.component('thesis_app.activity', js=(_DIR / 'activity.js').read_text(encoding='utf-8'))
 _values = st.components.v2.component(
     'thesis_app.value_grid', css=_CSS, js=(_DIR / 'value_grid.js').read_text(encoding='utf-8')
 )
@@ -133,9 +137,22 @@ def hand_view(
     )
 
 
-def roi_view(key: str, image: np.ndarray, label: str, size: int = 520) -> None:
-    """Joint ROI with zoom, pan, brightness and contrast handled in the browser (no reruns, nothing sent back)."""
-    _roi(key=key, data={'src': png_data_url(image), 'label': label, 'size': size})
+def roi_view(
+    key: str, image: np.ndarray, label: str, size: int = 520, cam: np.ndarray | None = None, cam_label: str = ''
+) -> None:
+    """Joint ROI with zoom, pan, brightness and contrast handled in the browser (no reruns, nothing sent back).
+    ``cam``: optional small map (e.g. 7x7) shown as a switchable blocky overlay, min-max scaled to 0..1 here."""
+    data = {'src': png_data_url(image), 'label': label, 'size': size}
+    if cam is not None:
+        lo, hi = float(cam.min()), float(cam.max())
+        grid = np.zeros_like(cam, dtype=float) if hi <= lo else (cam - lo) / (hi - lo)
+        data['cam'] = {'grid': np.round(grid, 4).tolist(), 'label': cam_label}
+    _roi(key=key, data=data)
+
+
+def activity(key: str, url: str, token: str, hand_id: int | None, phase: int | None, joint: str | None) -> None:
+    """Invisible: posts activity signals for the open hand (see components/activity.js)."""
+    _activity(key=key, data={'url': url, 'token': token, 'hand_id': hand_id, 'phase': phase, 'joint': joint})
 
 
 def trigger_value(key: str, name: str):

@@ -5,8 +5,8 @@ Rules the store enforces, whatever the page does:
 - Blind (phase 1) scores can change only while the hand is in phase 1. ``submit_phase1`` needs every joint scored
   (a grade or "not gradable"), locks them, and copies the model's outputs into ``phase2_reviews`` in the same
   transaction, so the review data stays complete even if the model file changes later.
-- Phase 2 answers can change only while the hand is in phase 2. ``finish_hand`` needs a keep-or-revise decision
-  for every joint whose blind score differs from the model's grade.
+- Phase 2 answers can change only while the hand is in phase 2. ``finish_hand`` needs a keep-or-revise decision,
+  a range judgement and a CAM rating for every joint whose blind score differs from the model's grade.
 - Every change also writes a row to ``events`` (append-only) in the same transaction; the timing analysis reads
   only ``events``.
 - Dataset labels are never stored here.
@@ -132,6 +132,14 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS events_hand ON events (hand_id, server_ts);
 CREATE INDEX IF NOT EXISTS events_user ON events (user_id, server_ts);
 """
+
+
+# Phase 2 asks for a keep-or-revise decision, a range judgement and a CAM rating on every joint whose blind score
+# differs from the model's grade (protocol); the other joints may be reviewed the same way but need not be.
+INCOMPLETE_SQL = (
+    'SELECT joint FROM phase2_reviews WHERE hand_id = ? AND differs = 1 '
+    'AND (decision IS NULL OR range_ok IS NULL OR cam_rating IS NULL) ORDER BY joint'
+)
 
 
 class StoreError(Exception):
@@ -523,18 +531,16 @@ class Store:
             r['model_set'] = json.loads(r['model_set'])
         return {r['joint']: r for r in rows}
 
+    def incomplete(self, hand_id: int) -> list[str]:
+        """Joints that still block ``finish_hand``."""
+        return [r['joint'] for r in self._rows(INCOMPLETE_SQL, (hand_id,))]
+
     def finish_hand(self, hand_id: int, note: str | None = None, session: str | None = None) -> None:
         with self._tx() as db:
             h = self._hand_for(db, hand_id, 'phase2')
-            open_ = [
-                r['joint']
-                for r in db.execute(
-                    'SELECT joint FROM phase2_reviews WHERE hand_id = ? AND differs = 1 AND decision IS NULL',
-                    (hand_id,),
-                )
-            ]
+            open_ = [r['joint'] for r in db.execute(INCOMPLETE_SQL, (hand_id,))]
             if open_:
-                raise StoreError(f'joints that differ from the model without a decision: {", ".join(open_)}')
+                raise StoreError(f'joints that differ from the model and lack an answer: {", ".join(open_)}')
             now = self.clock()
             db.execute(
                 "UPDATE hand_assessments SET status = 'done', finished_at = ?, note = ? WHERE id = ?",

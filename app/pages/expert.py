@@ -1,4 +1,5 @@
-"""Expert validation: the list of hands, and the blind scoring of one hand (phase 1)."""
+"""Expert validation: the list of hands, the blind scoring of one hand (phase 1) and its review with the model
+(phase 2). Activity signals for the timing go to ``/api/activity`` (served by ``app/server.py``)."""
 
 from __future__ import annotations
 
@@ -6,9 +7,10 @@ import pandas as pd
 import streamlit as st
 
 import text_val as T
-from components import clicked_value, hand_view, roi_view
+from components import activity, clicked_value, hand_view, roi_view
 from ui import fmt_date, grey, settings, split_index
 from validation import web
+from validation.activity import grant
 from validation.store import Store
 
 S = settings()
@@ -28,6 +30,13 @@ PATIENTS = split_index(str(S.be_root), web.SPLIT, S.joints)
 ROWS = web.hand_rows(DOC, PATIENTS)
 BY_CASE = {r.case: r for r in ROWS}
 SCORE_OPTIONS = [0, 1, 2, 3, 4, 5]
+if 'v_token' not in st.session_state:
+    st.session_state['v_token'] = grant(USER['id'], SID)
+ACTIVITY_URL = '/api/activity'
+
+
+def signals(hand_id: int | None = None, phase: int | None = None, joint: str | None = None) -> None:
+    activity('v_activity', ACTIVITY_URL, st.session_state['v_token'], hand_id, phase, joint)
 
 
 # ------------------------------------------------------------------ list of hands
@@ -41,6 +50,7 @@ def _open_selected() -> None:
 
 
 def list_page() -> None:
+    signals()
     st.title(T.LIST_TITLE)
     st.caption(T.LIST_INTRO)
     mine = {h['case_name']: h for h in DB.hands(USER['id'])}
@@ -84,14 +94,14 @@ def list_page() -> None:
 
 def _back() -> None:
     st.query_params.clear()
-    for k in ('v_opened', 'v_hid', 'v_joint', 'v_table'):
+    for k in ('v_opened', 'v_hid', 'v_joint', 'v_table', 'v_phase'):
         st.session_state.pop(k, None)
 
 
-def _select(hid: int, joint: str) -> None:
+def _select(hid: int, joint: str, phase: int = 1) -> None:
     if st.session_state.get('v_joint') != joint:
         st.session_state['v_joint'] = joint
-        DB.log(USER['id'], 'open_joint', hid, 1, joint, session=SID)
+        DB.log(USER['id'], 'open_joint', hid, phase, joint, session=SID)
 
 
 def _keys(hid: int, joint: str) -> tuple[str, str, str]:
@@ -135,6 +145,7 @@ def phase1(hid: int, row: web.HandRow) -> None:
         joint = next((j for j in order if not _answered(scores.get(j))), order[0])
         _select(hid, joint)
 
+    signals(hid, 1, joint)
     st.markdown(f'**{T.PHASE1}** · {T.PHASE1_INTRO}')
     left, mid, right = st.columns([4, 4, 3], gap='medium')
     with left:
@@ -212,6 +223,209 @@ def phase1(hid: int, row: web.HandRow) -> None:
         _confirm(hid, row.case, order)
 
 
+# ------------------------------------------------------------------ phase 2
+
+
+def _keys2(hid: int, joint: str) -> tuple[str, str, str, str]:
+    """Widget keys of the joint's decision, revised score, range judgement and CAM rating."""
+    return tuple(f'v_{k}2_{hid}_{joint}' for k in ('d', 'r', 'k', 'm'))
+
+
+def _save2(hid: int, joint: str) -> None:
+    """Store the joint's phase-2 widgets. "Revise" without a score yet is kept on the page only."""
+    kd, kr, kk, km = _keys2(hid, joint)
+    decision = st.session_state.get(kd)
+    if decision != 'revise':
+        st.session_state[kr] = None
+    revised = st.session_state.get(kr)
+    stored = None if decision == 'revise' and revised is None else decision
+    DB.set_phase2(hid, joint, stored, revised, st.session_state.get(kk), st.session_state.get(km), session=SID)
+
+
+def _complete(r: dict) -> bool:
+    return r['decision'] is not None and r['range_ok'] is not None and r['cam_rating'] is not None
+
+
+def _blind_text(score: int | None) -> str:
+    return T.NOT_GRADED if score is None else str(score)
+
+
+def _range_text(lo: int, hi: int) -> str:
+    return str(lo) if lo == hi else f'{lo}–{hi}'
+
+
+@st.dialog(T.FINISH_TITLE)
+def _confirm_finish(hid: int) -> None:
+    st.write(T.FINISH_TEXT)
+    yes, no = st.columns(2)
+    if yes.button(T.FINISH_YES, type='primary', width='stretch'):
+        note = (st.session_state.get(f'v_note_{hid}') or '').strip() or None
+        DB.finish_hand(hid, note, session=SID)
+        st.rerun()
+    if no.button(T.CONFIRM_NO, width='stretch'):
+        st.rerun()
+
+
+def phase2(hid: int, row: web.HandRow) -> None:
+    hand = PATIENTS[row.patient].visits[row.visit].hands[row.side]
+    order = [j for j in T.JOINT_NAMES if j in hand.joints]
+    reviews = DB.phase2(hid)
+    todo = [j for j in order if reviews[j]['differs'] == 1 and not _complete(reviews[j])]
+    joint = st.session_state.get('v_joint')
+    if joint not in order:
+        joint = todo[0] if todo else order[0]
+        _select(hid, joint, 2)
+    r = reviews[joint]
+
+    signals(hid, 2, joint)
+    st.markdown(f'**{T.PHASE2}** · {T.PHASE2_INTRO}')
+    left, mid, right = st.columns([4, 4, 3], gap='medium')
+    with left:
+        boxes = []
+        for j in order:
+            rj, e = reviews[j], hand.joints[j]
+            text = ('–' if rj['blind_score'] is None else str(rj['blind_score'])) + (' ≠' if rj['differs'] else '')
+            if _complete(rj):
+                text += ' ✓'
+            x, y, w, h = e.bbox
+            boxes.append({'joint': j, 'x': x, 'y': y, 'w': w, 'h': h, 'tone': rj['flag'], 'text': text})
+
+        def on_click() -> None:
+            picked = clicked_value('v_hand2')
+            if picked:
+                _select(hid, picked, 2)
+
+        hand_view('v_hand2', grey(str(hand.hand_path)), boxes, joint, on_click=on_click, max_height=560)
+        st.caption(T.HAND_HINT2)
+
+    i = order.index(joint)
+    with mid:
+        k = MO.classes.index(r['model_grade'])
+        cam = MO.cam[MO.index(row.case, joint)][k]
+        roi_view(
+            'v_roi2',
+            grey(str(hand.joints[joint].roi_path)),
+            f'ROI {joint}',
+            size=440,
+            cam=cam,
+            cam_label=T.CAM_LABEL.format(g=r['model_grade']),
+        )
+        st.caption(T.CAM_NOTE)
+        probs = pd.DataFrame(
+            {
+                T.COL_GRADE: [str(g) for g in r['model_probs']],
+                T.COL_PROB: list(r['model_probs'].values()),
+                T.COL_IN_RANGE: ['✓' if r['range_lo'] <= g <= r['range_hi'] else '' for g in r['model_probs']],
+            }
+        )
+        st.dataframe(
+            probs,
+            hide_index=True,
+            width='stretch',
+            column_config={T.COL_PROB: st.column_config.ProgressColumn(format='percent', min_value=0, max_value=1)},
+        )
+        st.caption(T.NO_GRADE4)
+
+    with right:
+        st.markdown(f'#### {joint} · {T.JOINT_NAMES[joint]}')
+        st.caption(T.JOINT_OF.format(i=i + 1, n=len(order)))
+        rng = _range_text(r['range_lo'], r['range_hi'])
+        st.markdown(
+            f'{T.BLIND}: **{_blind_text(r["blind_score"])}** ({T.LOCKED})  \n'
+            f'{T.MODEL_GRADE}: **{r["model_grade"]}** · {T.MODEL_RANGE}: **{rng}**'
+        )
+        st.caption(T.FLAG_TEXT[r['flag']] + (' ' + T.DIFFERS if r['differs'] else ''))
+
+        req = T.REQUIRED if r['differs'] else T.OPTIONAL
+        kd, kr, kk, km = _keys2(hid, joint)
+        if kd not in st.session_state:
+            st.session_state[kd] = 'revise' if r['decision'] == 'revise' else r['decision']
+            st.session_state[kr] = r['revised_score']
+            st.session_state[kk] = None if r['range_ok'] is None else bool(r['range_ok'])
+            st.session_state[km] = r['cam_rating']
+        keep = T.KEEP.format(s=_blind_text(r['blind_score']))
+        st.segmented_control(
+            T.DECISION.format(r=req),
+            ['keep', 'revise'],
+            format_func=lambda v: keep if v == 'keep' else T.REVISE,
+            key=kd,
+            on_change=_save2,
+            args=(hid, joint),
+        )
+        if st.session_state.get(kd) == 'revise':
+            st.segmented_control(
+                T.REVISED,
+                [g for g in SCORE_OPTIONS if g != r['blind_score']],
+                key=kr,
+                on_change=_save2,
+                args=(hid, joint),
+            )
+        st.segmented_control(
+            T.RANGE_OK.format(r=req),
+            [True, False],
+            format_func=T.YES_NO.get,
+            key=kk,
+            on_change=_save2,
+            args=(hid, joint),
+        )
+        st.segmented_control(T.CAM_RATING.format(r=req), [1, 2, 3, 4, 5], key=km, on_change=_save2, args=(hid, joint))
+        st.caption(T.CAM_SCALE)
+        prev_col, next_col = st.columns(2)
+        prev_col.button(
+            T.PREV,
+            icon=':material/arrow_back:',
+            width='stretch',
+            disabled=i == 0,
+            on_click=_select,
+            args=(hid, order[max(i - 1, 0)], 2),
+        )
+        later = order[i + 1 :] + order[:i]
+        nxt = next((j for j in later if j in todo), order[(i + 1) % len(order)])
+        next_col.button(
+            T.NEXT,
+            icon=':material/arrow_forward:',
+            type='primary',
+            width='stretch',
+            on_click=_select,
+            args=(hid, nxt, 2),
+        )
+
+    st.divider()
+    n_diff = sum(reviews[j]['differs'] == 1 for j in order)
+    n_ok = n_diff - len(todo)
+    st.progress(n_ok / n_diff if n_diff else 1.0, text=T.PROGRESS2.format(n=n_ok, total=n_diff))
+    st.text_area(T.NOTE, key=f'v_note_{hid}', height=80)
+    if st.button(T.FINISH, type='primary', icon=':material/task_alt:', disabled=bool(todo), help=T.FINISH_HELP):
+        _confirm_finish(hid)
+
+
+def summary(hid: int, row: web.HandRow) -> None:
+    signals()
+    st.success(T.DONE, icon=':material/task_alt:')
+    reviews = DB.phase2(hid)
+    order = [j for j in T.JOINT_NAMES if j in reviews]
+    rows = [reviews[j] for j in order]
+    st.dataframe(
+        pd.DataFrame(
+            {
+                T.COL_JOINT: [f'{j} · {T.JOINT_NAMES[j]}' for j in order],
+                T.COL_BLIND: [_blind_text(r['blind_score']) for r in rows],
+                T.COL_MODEL: [r['model_grade'] for r in rows],
+                T.COL_RANGE: [_range_text(r['range_lo'], r['range_hi']) for r in rows],
+                T.COL_DECISION: [T.DECISION_NAMES[r['decision']] for r in rows],
+                T.COL_FINAL: [
+                    _blind_text(r['revised_score'] if r['decision'] == 'revise' else r['blind_score']) for r in rows
+                ],
+            }
+        ),
+        hide_index=True,
+        width='stretch',
+    )
+    note = DB.hand(hid)['note']
+    if note:
+        st.caption(f'{T.NOTE}: {note}')
+
+
 def hand_page(row: web.HandRow) -> None:
     st.button(T.BACK, icon=':material/arrow_back:', on_click=_back)
     if st.session_state.get('v_opened') != row.case:
@@ -225,9 +439,13 @@ def hand_page(row: web.HandRow) -> None:
     st.markdown(f'### {title} · {T.TIER_NAMES[row.tier]}')
     if h['status'] == 'phase1':
         phase1(hid, row)
+    elif h['status'] == 'phase2':
+        if st.session_state.get('v_phase') != 2:  # just submitted, or reopened in phase 2: start on a to-do joint
+            st.session_state.pop('v_joint', None)
+        phase2(hid, row)
     else:
-        st.success(T.SUBMITTED, icon=':material/lock:')
-        st.info(T.PHASE2_PENDING)
+        summary(hid, row)
+    st.session_state['v_phase'] = {'phase1': 1, 'phase2': 2}.get(h['status'])
 
 
 # ------------------------------------------------------------------ page

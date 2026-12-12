@@ -118,7 +118,12 @@ def test_phase2_rules_and_finish(store, hand):
         store.set_phase2(hid, 'B', 'revise', revised_score=2)  # same as the blind score
     with pytest.raises(StoreError):
         store.set_phase2(hid, 'B', 'keep', cam_rating=6)
+    store.set_phase2(hid, 'B', 'revise', revised_score=1)
+    assert store.incomplete(hid) == ['B']  # range judgement and CAM rating still missing
+    with pytest.raises(StoreError, match='B'):
+        store.finish_hand(hid)
     store.set_phase2(hid, 'B', 'revise', revised_score=1, range_ok=True, cam_rating=4)
+    assert store.incomplete(hid) == []
     store.set_phase2(hid, 'A', None, range_ok=False)  # optional review of a joint that agrees
     store.finish_hand(hid, note='kontras rendah')
     h = store.hand(hid)
@@ -134,7 +139,7 @@ def test_every_change_is_logged(store, hand):
     _score_all(store, hid)
     store.log(uid, 'open_joint', hid, 1, 'A', session='s1', client_ts=5.0)
     store.submit_phase1(hid, JOINTS, SNAPS)
-    store.set_phase2(hid, 'B', 'keep')
+    store.set_phase2(hid, 'B', 'keep', range_ok=False, cam_rating=2)
     store.finish_hand(hid)
     kinds = [e['kind'] for e in store.events(hand_id=hid)]
     assert kinds == ['open_hand', 'score', 'score', 'score', 'open_joint', 'submit_phase1', 'review', 'finish']

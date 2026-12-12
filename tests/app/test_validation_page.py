@@ -81,7 +81,7 @@ def test_blind_scoring_locks_after_submit(vdir):
     _button(at, 'Kirim penilaian buta').click().run()
     _button(at, 'Ya, kirim').click().run()
     assert not at.exception
-    assert at.success[0].value.startswith('Penilaian buta tangan ini sudah dikirim')
+    assert any('Fase 2' in m.value for m in at.markdown)
 
     db = Store(vdir / 'validation.sqlite')
     (hand,) = db.hands(db.user_by_name('uji')['id'])
@@ -90,6 +90,47 @@ def test_blind_scoring_locks_after_submit(vdir):
     assert len(p1) == 16 and sum(r['ungradable'] for r in p1.values()) == 1
     p2 = db.phase2(hand['id'])
     assert len(p2) == 16 and all(r['flag'] in ('blue', 'yellow') for r in p2.values())
-    kinds = [e['kind'] for e in db.events(hand_id=hand['id'])]
+    kinds = [e['kind'] for e in db.events(hand_id=hand['id']) if e['phase'] == 1]
     assert kinds[0] == 'open_hand' and kinds[-1] == 'submit_phase1' and kinds.count('open_joint') >= 16
     assert os.environ['THESIS_APP_VALIDATION_DIR'] == str(vdir)
+
+
+def _group(at: AppTest, prefix: str):
+    return next(g for g in at.get('button_group') if g.label.startswith(prefix))
+
+
+@needs_files
+def test_review_with_model_then_finish(vdir):
+    doc = web.priority(str(F.priority))
+    case = next(e for e in doc['entries'] if e['tier'] == 'P1')['cases'][0]
+    at = _app()
+    at.query_params['hand'] = case
+    at.run()
+    for _ in range(16):  # blind score 0 everywhere
+        _group(at, 'Skor erosi').set_value(0).run()
+        _button(at, 'Berikutnya').click().run()
+    _button(at, 'Kirim penilaian buta').click().run()
+    _button(at, 'Ya, kirim').click().run()
+
+    db = Store(vdir / 'validation.sqlite')
+    (hand,) = db.hands(db.user_by_name('uji')['id'])
+    differs = [j for j, r in db.phase2(hand['id']).items() if r['differs']]
+    assert differs, 'expected the model to disagree with all-zero scores somewhere'
+    assert _button(at, 'Tandai selesai').disabled
+    for n, _ in enumerate(differs):
+        # the page opens the next joint that still needs answers
+        _group(at, 'Keputusan').set_value('revise' if n == 0 else 'keep').run()
+        if n == 0:
+            _group(at, 'Skor revisi').set_value(1).run()
+        _group(at, 'Rentang model').set_value(n % 2 == 0).run()
+        _group(at, 'CAM menyorot').set_value(3).run()
+        assert not at.exception
+        _button(at, 'Berikutnya').click().run()
+    assert db.incomplete(hand['id']) == []
+    _button(at, 'Tandai selesai').click().run()
+    _button(at, 'Ya, selesai').click().run()
+    assert not at.exception
+    assert db.hand(hand['id'])['status'] == 'done'
+    reviews = db.phase2(hand['id'])
+    assert sum(r['decision'] == 'revise' for r in reviews.values()) == 1
+    assert at.success[0].value.startswith('Tangan ini sudah selesai')

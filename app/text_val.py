@@ -72,8 +72,58 @@ CONFIRM_TEXT = (
 )
 CONFIRM_YES = 'Ya, kirim'
 CONFIRM_NO = 'Batal'
-SUBMITTED = 'Penilaian buta tangan ini sudah dikirim dan terkunci.'
-PHASE2_PENDING = 'Fase 2 (tinjauan dengan model) menyusul di tahap berikutnya.'
+
+# one hand, phase 2
+PHASE2 = 'Fase 2 · Tinjauan dengan model'
+PHASE2_INTRO = (
+    'Skor buta Anda sudah terkunci. Untuk sendi bertanda ≠ (berbeda dari grade model), pilih tetap atau revisi, '
+    'lalu nilai rentang dan CAM. Sendi lain boleh ditinjau dengan cara yang sama, tetapi tidak wajib.'
+)
+HAND_HINT2 = (
+    'Biru = model yakin (rentang satu grade), kuning = perlu dicek. Angka = skor buta Anda, ≠ = berbeda dari '
+    'grade model, ✓ = jawaban lengkap, merah = sendi yang sedang dibuka.'
+)
+BLIND = 'Skor buta Anda'
+LOCKED = 'terkunci'
+NOT_GRADED = 'tidak dapat dinilai'
+MODEL_GRADE = 'Grade model'
+MODEL_RANGE = 'Rentang model'
+FLAG_TEXT = {
+    'blue': 'Biru: model yakin, rentangnya hanya satu grade.',
+    'yellow': 'Kuning: perlu dicek, rentangnya lebih dari satu grade.',
+}
+DIFFERS = 'Skor buta Anda berbeda dari grade model.'
+COL_GRADE = 'Grade'
+COL_PROB = 'Probabilitas'
+COL_IN_RANGE = 'Dalam rentang'
+NO_GRADE4 = 'Model tidak punya grade 4 karena grade ini tidak ada di data latih.'
+REQUIRED = '(wajib)'
+OPTIONAL = '(opsional)'
+DECISION = 'Keputusan {r}'
+KEEP = 'Tetap {s}'
+REVISE = 'Revisi'
+REVISED = 'Skor revisi'
+RANGE_OK = 'Rentang model masuk akal secara klinis? {r}'
+YES_NO = {True: 'Ya', False: 'Tidak'}
+CAM_RATING = 'CAM menyorot area yang relevan? {r}'
+CAM_SCALE = '1 = sama sekali tidak relevan, 5 = sangat relevan.'
+CAM_LABEL = 'CAM grade {g}'
+CAM_NOTE = 'CAM: bagian ROI yang paling menaikkan skor model untuk grade tersebut. Nyalakan lewat kotak centang.'
+PROGRESS2 = '{n} dari {total} sendi berbeda sudah lengkap'
+NOTE = 'Catatan untuk tangan ini (opsional)'
+FINISH = 'Tandai selesai'
+FINISH_HELP = 'Aktif setelah semua sendi yang berbeda dari model sudah lengkap.'
+FINISH_TITLE = 'Tandai tangan ini selesai?'
+FINISH_TEXT = 'Setelah ditandai selesai, jawaban fase 2 untuk tangan ini tidak bisa diubah lagi.'
+FINISH_YES = 'Ya, selesai'
+DONE = 'Tangan ini sudah selesai dinilai. Terima kasih.'
+COL_JOINT = 'Sendi'
+COL_BLIND = 'Skor buta'
+COL_MODEL = 'Grade model'
+COL_RANGE = 'Rentang'
+COL_DECISION = 'Keputusan'
+COL_FINAL = 'Skor akhir'
+DECISION_NAMES = {None: '–', 'keep': 'Tetap', 'revise': 'Revisi'}
 ROI_TOOLS = 'Zoom dan kontras hanya mengubah tampilan, tidak mengubah citra.'
 
 # SvdH erosion grades (to be checked against the scoring reference before the protocol is locked)

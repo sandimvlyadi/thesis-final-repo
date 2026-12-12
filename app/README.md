@@ -1,12 +1,18 @@
-# Simulation app
+# Simulation and expert validation app
 
-A Streamlit page that follows one joint through the final model, step by step, with the real image and the real
-numbers at every stage. The user interface is in Indonesian; machine-learning terms stay in English.
+Two Streamlit pages: a simulation that follows one joint through the final model, step by step, with the real image
+and the real numbers at every stage; and the expert validation, where experts score joints blind and then review
+them against the model. The user interface is in Indonesian; machine-learning terms stay in English.
 
 ```bash
 uv sync --extra app
-uv run --extra app --env-file .env streamlit run app/streamlit_app.py
+uv run --extra app --env-file .env streamlit run app/server.py
 ```
+
+`app/server.py` serves the app through `st.App` and adds `/api/activity`, which the expert page needs for its
+timing. `streamlit run app/streamlit_app.py` serves the same pages without that route.
+
+## Simulation
 
 Pick a model run, seed, split, patient, visit, hand and joint in the sidebar. The page then shows twelve steps on
 one scrolling page:
@@ -46,6 +52,38 @@ each symbol is and where its value comes from, then the numbers substituted. Min
   For the test split they equal `predictions.csv` row for row, for every run and seed. Step 9 shows both logits
   side by side.
 
+## Expert validation
+
+The page `/validasi` follows the protocol of the expert validation: every hand is scored in two phases by the same
+expert. Phase 1 is blind: the radiograph with its 16 joints, a joint ROI viewer (zoom, pan, brightness and contrast
+in the browser), a 0–5 erosion score or "not gradable", and an optional confidence. Submitting locks the scores and
+copies the model's outputs for the hand into the database. Phase 2 shows the model: blue (one grade in the
+conformal range) or yellow frames, the grade, the probabilities, the range and a switchable 7 × 7 CAM for the
+model's grade. For every joint whose blind score differs from the model, the expert keeps or revises the score and
+judges the range and the CAM; other joints may be reviewed the same way. Dataset labels are never shown or stored.
+
+The study files live in `THESIS_APP_VALIDATION_DIR`, outside git, and are written once:
+
+```bash
+uv run --extra app python scripts/make_priority_list.py    # priority list (fixed seed), from dataset labels only
+uv run --extra app python scripts/make_model_outputs.py    # model outputs experts see, checked against predictions.csv
+```
+
+| File | Content |
+|---|---|
+| `priority_v1.json` | test-split patients in priority order with a SHA-256 digest; Priority 1 is the shared minimum target |
+| `model_<run>_s<seed>.npz` | grade, probabilities, conformal set and range, and the 7 × 7 CAM of every grade, for every test joint |
+| `validation.sqlite` | accounts, the answers of both phases with the model snapshot, and an append-only event log |
+
+`validation/store.py` enforces the locking rules whatever the page does, and writes every change to the event log.
+Active and idle time come from that log (`validation/timing.py`): the page posts a heartbeat every 15 s while the
+tab is visible and the expert is active, and a signal when the tab is hidden or shown; a gap longer than the idle
+threshold (120 s by default) or after the tab was hidden counts as idle. Every answer is linked to its context: the
+protocol version, the app commit, the model run, seed and weights hash, and the priority-list digest.
+
+Login comes later. Until then the page runs only with a local trial account named by `THESIS_APP_DEV_USER`, a
+superadmin whose answers are left out of the analysis. Never set it on a server.
+
 ## Settings
 
 It reads the same data and run folders as the pipeline (profile `local`, see `.env.example`):
@@ -55,6 +93,8 @@ It reads the same data and run folders as the pipeline (profile `local`, see `.e
 | `RAM_H1200_ROOT` | `SvdH_BE_Scoring` folder of RAM-H1200 v1; `Segmentation/` and `Metadata.xlsx` are found two levels up | `data/RAM-H1200-v1/SvdH_Scoring/SvdH_BE_Scoring` |
 | `THESIS_APP_RUNS_ROOT` | folder with the run folders to offer | the profile's `runs_root` (`runs`) |
 | `THESIS_APP_DEFAULT_RUN` | run folder selected first | the first run (by name) with checkpoints |
+| `THESIS_APP_VALIDATION_DIR` | study files of the expert validation | `<runs root>/validation` |
+| `THESIS_APP_DEV_USER` | local trial account for the expert page (no login) | not set |
 
 A run is offered when it has `config.yaml` and at least one `s<seed>/calibration.json`. A run without checkpoints
 that recalibrated another run's logits (`results.json` → `source_logits.dir`) uses that run's checkpoints and
@@ -78,15 +118,21 @@ checkpoints, the trace of the real checkpoint against its stored logits; and tha
 an error (default selection, validation split, positions on the edges, a recalibration run). Without them those
 tests are skipped.
 
+The validation tests cover the priority list, the store's locking rules, the timing, the activity endpoint and the
+model-output file on synthetic data; with the study files present they also score and review a whole hand on the
+expert page, in a temporary database.
+
 ## Layout
 
-- `streamlit_app.py`: entry point and page navigation.
+- `server.py`: entry point with the activity route; `streamlit_app.py`: page navigation.
 - `pages/simulation.py`: the simulation page (sidebar selection, then the steps in order).
+- `pages/expert.py`: the expert validation page; `validation/`: priority list, store, model outputs, timing,
+  activity signals.
 - `steps/`: one module per step, each with `render(ctx)`; `_net.py` and `_out.py` hold what steps 4–8 and 9–12
   share.
 - `sim/`: computation without Streamlit.
 - `components/`: browser widgets (`st.components.v2`) with their JavaScript.
 - `ui.py`: cached loaders, number formatting, the shared position.
-- `text_id.py`: all user-facing text.
+- `text_id.py`, `text_val.py`: all user-facing text.
 
 No data, checkpoints or run outputs are stored in the repository.
