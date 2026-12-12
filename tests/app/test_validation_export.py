@@ -185,6 +185,18 @@ def test_without_priority_one_the_primary_analysis_is_not_computed(tmp_path):
     assert 'Belum dapat dihitung' in report.report_md(res)
 
 
+def test_analysis_before_any_hand_is_past_phase_one(tmp_path):
+    # the state of a fresh server: an account, no blind score sent yet
+    store = Store(tmp_path / 'v.sqlite')
+    store.create_user('ahli', 'Ahli', '!', 'expert')
+    files = export.build(store, {'digest': 'd' * 64, 'entries': []}, None, JOINTS, now=0)
+    res = analysis.analyze(analysis.load(files, {}), n_boot=20)
+    assert res['primary']['status'] == 'not_enough_experts'
+    assert res['secondary']['P1']['label_vs_consensus'] == {'n': 0}
+    report.write(res, tmp_path / 'out')
+    assert 'Belum dapat dihitung' in (tmp_path / 'out' / 'laporan.md').read_text()
+
+
 def test_mixed_scenario_and_comparison(tmp_path, penuh):
     _, files, labels = _simulate(tmp_path, 'campuran')
     manifest = json.loads(files['manifest.json'])

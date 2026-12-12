@@ -367,6 +367,8 @@ def _pct(num: int, den: int) -> float | None:
 
 
 def label_vs_consensus(c: pd.DataFrame) -> dict:
+    if c.empty:  # no hand past phase 1 yet: the frame has no columns either
+        return {'n': 0}
     c = c[c['label'].notna()]
     if c.empty:
         return {'n': 0}
