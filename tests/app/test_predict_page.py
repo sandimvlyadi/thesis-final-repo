@@ -14,7 +14,15 @@ import pytest
 
 from sim.catalog import load_split
 from sim.official import Calibration
-from sim.predict import build_index, crop_joints, decode_upload, find_hand, image_size, predict_hand
+from sim.predict import (
+    build_index,
+    crop_joints,
+    decode_upload,
+    find_hand,
+    image_size,
+    predict_hand,
+    present_splits,
+)
 from thesis_final.data.transforms import read_roi, resize_roi
 
 from test_catalog import BOXES, CASES, make_dataset
@@ -71,6 +79,11 @@ def test_find_hand_by_pixels_whatever_the_file_name(tmp_path):
         assert find_hand(img, index, None).hand.case == case
         other = next(c for c in CASES if c != case)
         assert find_hand(img, index, f'{other}.bmp').hand.case == case  # a misleading name does not win
+
+
+def test_present_splits_skips_a_split_that_is_not_on_disk(tmp_path):
+    be = make_dataset(tmp_path)  # test split only, as on the server without train
+    assert present_splits(be, ('train', 'val', 'test')) == ['test']
 
 
 def test_find_hand_rejects_an_edited_image(tmp_path):

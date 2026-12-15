@@ -81,6 +81,13 @@ class HandIndex:
     by_size: dict[tuple[int, int], list[str]] = field(default_factory=dict)  # (height, width) -> cases
 
 
+def present_splits(
+    be_root: Path, splits: tuple[str, ...], annotation_file: str = '_annotation_be_scores.json'
+) -> list[str]:
+    """The splits whose annotation file is on disk: the server holds only test and val of RAM-H1200."""
+    return [s for s in splits if (be_root / s / annotation_file).is_file()]
+
+
 def build_index(splits: dict[str, dict[str, PatientEntry]]) -> HandIndex:
     """Every hand radiograph of the given splits, by case and by image size."""
     index = HandIndex()

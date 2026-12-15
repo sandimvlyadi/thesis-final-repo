@@ -68,7 +68,7 @@ each symbol is and where its value comes from, then the numbers substituted. Min
 ## Prediction
 
 The page opens with an upload area and, below it, twenty examples to pick instead. Upload one hand radiograph of
-RAM-H1200 (BMP or PNG as in the dataset, any split, any file name), or pick an example; choose the model run and seed
+RAM-H1200 (BMP or PNG as in the dataset, any split on disk, any file name), or pick an example; choose the model run and seed
 in the sidebar. There is no joint detector, so:
 
 1. The image is matched to a dataset hand pixel for pixel (`sim/predict.py`: candidates of the same image size,
