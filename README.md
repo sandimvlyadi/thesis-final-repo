@@ -284,9 +284,10 @@ redistribution of weights must respect the dataset license.
 
 ### Simulation and expert validation app
 
-`app/` is a Streamlit app (user interface in Indonesian) with two pages: a simulation that follows one joint of the
+`app/` is a Streamlit app (user interface in Indonesian) with three pages: a simulation that follows one joint of the
 dataset through a finished run, step by step, from the radiograph to the conformal range, with the real numbers at
-every stage; and an expert validation page, where experts score joints blind and then review them against the
+every stage; a prediction page that grades every joint of an uploaded (or picked) dataset hand radiograph (joint boxes
+from the annotation, no detector) and shows the hand score; and an expert validation page, where experts score joints blind and then review them against the
 model, with locked answers and active-time measurement. Accounts are made by a superadmin; roles are superadmin,
 expert and demo. The superadmin exports the answers by pseudonym, and `scripts/analyze_validation.py` turns an
 export into the protocol's analysis; `scripts/simulate_validation.py` makes simulated data to try it on. See

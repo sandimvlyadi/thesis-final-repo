@@ -82,6 +82,11 @@ def read_roi(path: str, input_size: int, resize_mode: str = 'stretch', resize_im
     img = cv2.imread(path, cv2.IMREAD_GRAYSCALE)
     if img is None:
         raise FileNotFoundError(path)
+    return resize_roi(img, input_size, resize_mode, resize_impl)
+
+
+def resize_roi(img: np.ndarray, input_size: int, resize_mode: str = 'stretch', resize_impl: str = 'x86') -> np.ndarray:
+    """``read_roi`` on an image already in memory (grayscale uint8 ``[H, W]``)."""
     if resize_mode == 'pad_square':
         img = pad_to_square(img)
     elif resize_mode != 'stretch':

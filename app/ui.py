@@ -38,6 +38,15 @@ def grey(path: str) -> np.ndarray | None:
     return cv2.imread(path, cv2.IMREAD_GRAYSCALE)
 
 
+@st.cache_resource(show_spinner=False, max_entries=2)
+def model(weights_run: str, seed: int, num_classes: int):
+    """The run's ``model_best.pt`` on the CPU, in eval mode (shared by the simulation and the prediction page)."""
+    from sim.forward import checkpoint_path, load_model
+
+    run = Path(weights_run)
+    return load_model(checkpoint_path(run, seed), recipe(weights_run).cfg.backbone, num_classes)
+
+
 @st.cache_resource(show_spinner=False)
 def recipe(run_path: str) -> Recipe:
     return load_recipe(Path(run_path))
