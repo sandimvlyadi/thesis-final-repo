@@ -29,6 +29,7 @@ from sim.predict import (
     decode_upload,
     find_hand,
     predict_hand,
+    present_splits,
     rank_key,
     ranked,
 )
@@ -49,7 +50,7 @@ GRADE_COLORS = {
 
 @st.cache_resource(show_spinner=False)
 def hand_index(be_root: str, joints: tuple[str, ...]):
-    return build_index({s: split_index(be_root, s, joints) for s in SPLITS})
+    return build_index({s: split_index(be_root, s, joints) for s in present_splits(Path(be_root), SPLITS)})
 
 
 def _predict(img, ref, run, seed: int) -> HandPrediction:
