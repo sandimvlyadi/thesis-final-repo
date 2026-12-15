@@ -215,8 +215,7 @@ validation folder. To look at a scenario in the app, start it with `THESIS_APP_V
 
 The server is a workstation at home: it runs the app in Docker from branch `main`, and a Cloudflare Tunnel brings it
 to `https://thesis.home-workstation.my.id`. No port is opened at home and Cloudflare holds HTTPS. Until December
-2026 the app ran on a VPS in Germany behind nginx, too far from the experts; that VPS now only redirects the old
-address.
+2026 the app ran on a VPS in Germany behind nginx, too far from the experts; the old address was not kept.
 
 | File | Role |
 |---|---|
@@ -226,7 +225,6 @@ address.
 | `deploy/update.sh` | backup, fast-forward to `origin/main`, rebuild, restart; the database is kept |
 | `deploy/backup.sh` | daily cron: `scripts/backup_validation.py` (SQLite online backup, integrity check, gzip, 30 days) and rclone to Google Drive |
 | `deploy/nginx-thesis.site` | the VPS's nginx site while the app ran there (websocket upgrade, `Host` kept for the login's origin check) |
-| `deploy/nginx-thesis-redirect.site` | the VPS's nginx site since the move: a permanent redirect to the new address |
 
 Layout on the server (`SVDH_HOME=~/svdh`): `repo/` (a clone of this repository), `data/RAM-H1200-v1/` (test and
 val of `SvdH_BE_Scoring` and `Segmentation`, `Metadata.xlsx`), `runs/` (the `_done_` runs, among them
