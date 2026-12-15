@@ -1,0 +1,16 @@
+# Workstation override: the app also joins Dokploy's network as `svdh-app`, where the workstation's cloudflared
+# container runs, so the Cloudflare Tunnel reaches it at http://svdh-app:8601. Picked up through .env:
+#   COMPOSE_FILE=compose.yaml:deploy/compose.workstation.yaml
+# so deploy/update.sh, deploy/backup.sh and `docker compose ...` in the repo folder all use it.
+services:
+  app:
+    networks:
+      default: {}
+      dokploy:
+        aliases:
+          - svdh-app
+
+networks:
+  dokploy:
+    name: dokploy-network
+    external: true

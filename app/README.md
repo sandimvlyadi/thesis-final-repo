@@ -213,24 +213,43 @@ validation folder. To look at a scenario in the app, start it with `THESIS_APP_V
 
 ## Deploy
 
-The server runs the app in Docker behind the server's nginx, from branch `main`:
+The server is a workstation at home: it runs the app in Docker from branch `main`, and a Cloudflare Tunnel brings it
+to `https://thesis.home-workstation.my.id`. No port is opened at home and Cloudflare holds HTTPS. Until December
+2026 the app ran on a VPS in Germany behind nginx, too far from the experts; that VPS now only redirects the old
+address.
 
 | File | Role |
 |---|---|
 | `Dockerfile` | Python 3.13, the versions of `uv.lock`, but CPU wheels of torch and torchvision; the app commit is passed in as `THESIS_APP_COMMIT` (the image holds no `.git`) |
 | `compose.yaml` | one service on `127.0.0.1:8601`, `restart: unless-stopped`, HTTPS cookie, toolbar hidden; `$SVDH_HOME/{data,runs,validation,backups}` as bind mounts |
-| `deploy/nginx-thesis.site` | the nginx site (websocket upgrade, `Host` kept for the login's origin check); certbot adds HTTPS |
+| `deploy/compose.workstation.yaml` | joins the app to Dokploy's `dokploy-network` as `svdh-app`, where the workstation's cloudflared container runs |
 | `deploy/update.sh` | backup, fast-forward to `origin/main`, rebuild, restart; the database is kept |
 | `deploy/backup.sh` | daily cron: `scripts/backup_validation.py` (SQLite online backup, integrity check, gzip, 30 days) and rclone to Google Drive |
+| `deploy/nginx-thesis.site` | the VPS's nginx site while the app ran there (websocket upgrade, `Host` kept for the login's origin check) |
+| `deploy/nginx-thesis-redirect.site` | the VPS's nginx site since the move: a permanent redirect to the new address |
 
 Layout on the server (`SVDH_HOME=~/svdh`): `repo/` (a clone of this repository), `data/RAM-H1200-v1/` (test and
-val of `SvdH_BE_Scoring` and `Segmentation`, `Metadata.xlsx`), `runs/261210212642_done_rtx_final/`, `validation/`
-(the four study files and `validation.sqlite`) and `backups/`.
+val of `SvdH_BE_Scoring` and `Segmentation`, `Metadata.xlsx`), `runs/` (the `_done_` runs, among them
+`261210212642_done_rtx_final/`), `validation/` (the four study files and `validation.sqlite`) and `backups/`.
+`repo/.env` names the home folder and adds the override, so every `docker compose` call in `repo/` (the two scripts
+included) uses both files:
+
+```bash
+SVDH_HOME=/home/<user>/svdh
+COMPOSE_FILE=compose.yaml:deploy/compose.workstation.yaml
+```
 
 ```bash
 cd ~/svdh/repo && deploy/update.sh                                  # first start and every update
 docker compose exec app python scripts/create_user.py NAME "Name" --role superadmin   # the first account
+crontab -e    # 0 2 * * * <home>/svdh/repo/deploy/backup.sh >> <home>/svdh/backup.log 2>&1  (the host clock is WIB)
 ```
+
+The tunnel belongs to Dokploy's cloudflared container; in Cloudflare Zero Trust it has the public hostname
+`thesis.home-workstation.my.id` with the service `http://svdh-app:8601`. cloudflared passes the visitor's `Host`
+on, so the login's origin check holds, and carries Streamlit's websocket as it is. To check that the tunnel's
+network reaches the app: `docker run --rm --network dokploy-network curlimages/curl -s http://svdh-app:8601/_stcore/health`
+(answers `ok`).
 
 `THESIS_APP_DEV_USER` together with `THESIS_APP_COOKIE_SECURE` stops the app at start, so the trial account without
 login cannot run on the server. The page scripts live in `views/`, not `pages/`: a `pages/` folder next to the
