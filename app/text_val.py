@@ -12,6 +12,7 @@ ADMIN_NOTE = 'Akun superadmin: penilaian Anda hanya uji coba dan tidak dihitung 
 
 # accounts and navigation
 NAV_SIM = 'Simulasi satu sendi'
+NAV_PRED = 'Prediksi satu tangan'
 NAV_VAL = 'Validasi ahli'
 NAV_PASSWORD = 'Ganti password'
 NAV_LOGIN = 'Masuk'

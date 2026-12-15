@@ -25,6 +25,7 @@ USER = web.current_user(S, DB)
 # The page scripts live in views/, not pages/: with a pages/ folder next to this file Streamlit treats the first run
 # after a server start as a v1 multipage app and shows a "Page not found" toast for deep links such as /validasi.
 SIM = st.Page('views/simulation.py', title=T.NAV_SIM, icon=':material/biotech:')
+PRED = st.Page('views/predict.py', title=T.NAV_PRED, icon=':material/radiology:', url_path='prediksi')
 VAL = st.Page('views/expert.py', title=T.NAV_VAL, icon=':material/fact_check:', url_path='validasi')
 VAL_DEMO = st.Page('views/expert.py', title=T.NAV_VAL_DEMO, icon=':material/fact_check:', url_path='validasi')
 PASSWORD = st.Page('views/password.py', title=T.NAV_PASSWORD, icon=':material/password:', url_path='password')
@@ -53,15 +54,15 @@ def account_box(user: dict) -> None:
 
 def pages(user: dict) -> list:
     if S.dev_user:
-        return [SIM, VAL, DASH, ACCOUNTS] if DB is not None else [SIM]
+        return [SIM, PRED, VAL, DASH, ACCOUNTS] if DB is not None else [SIM, PRED]
     if user['must_change_password']:
         return [PASSWORD]
     if user['role'] == 'expert' and DB.profile(user['id']) is None:
         return [CONSENT]  # no scoring before consent
     by_role = {
-        'superadmin': [SIM, VAL, DASH, ACCOUNTS, PASSWORD],
+        'superadmin': [SIM, PRED, VAL, DASH, ACCOUNTS, PASSWORD],
         'expert': [VAL, PASSWORD],
-        'demo': [SIM, VAL_DEMO, DASH, PASSWORD],
+        'demo': [SIM, PRED, VAL_DEMO, DASH, PASSWORD],
     }
     return by_role[user['role']]
 

@@ -3,27 +3,20 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from pathlib import Path
 
 import numpy as np
 import streamlit as st
 
 import text_id as T
 from components import trigger_value
-from sim.forward import Geometry, Trace, checkpoint_path, geometries, load_model, run_trace
-from sim.recipe import load_recipe
+from sim.forward import Geometry, Trace, geometries, run_trace
 from steps import Ctx
 from thesis_final.data.transforms import to_tensor
 from ui import legend, num, set_pos, tex
+from ui import model as _model
 
 VIEW = 440  # target on-screen side of a map, in CSS pixels
 AREA = 10  # rows and columns of numbers shown around the selected cell
-
-
-@st.cache_resource(show_spinner=False, max_entries=2)
-def _model(weights_run: str, seed: int, num_classes: int):
-    run = Path(weights_run)
-    return load_model(checkpoint_path(run, seed), load_recipe(run).cfg.backbone, num_classes)
 
 
 @st.cache_resource(show_spinner=False, max_entries=6)

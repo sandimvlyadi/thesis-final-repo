@@ -1,8 +1,8 @@
 # Simulation and expert validation app
 
-A Streamlit app in two parts: a simulation that follows one joint through the final model, step by step, with the
-real image and the real numbers at every stage; and the expert validation, where experts score joints blind and then
-review them against the model. The user interface is in Indonesian; machine-learning terms stay in English.
+A Streamlit app in three parts: a simulation that follows one joint through the final model, step by step, with the
+real image and the real numbers at every stage; a prediction page that grades every joint of an uploaded hand
+radiograph; and the expert validation, where experts score joints blind and then review them against the model. The user interface is in Indonesian; machine-learning terms stay in English.
 
 ```bash
 uv sync --extra app
@@ -30,9 +30,9 @@ sessions.
 
 | Role | Pages |
 |---|---|
-| Superadmin | everything: simulation, validation (trial answers, left out of the analysis), dashboard, accounts |
-| Expert | consent and profile once, then the practice hand, then the patient list; no simulation |
-| Demo | simulation; a sample of the expert flow on a throw-away database per browser session; the dashboard without names (experts numbered, a profession shown only if the expert agreed) |
+| Superadmin | everything: simulation, prediction, validation (trial answers, left out of the analysis), dashboard, accounts |
+| Expert | consent and profile once, then the practice hand, then the patient list; no simulation and no prediction, so that no model output reaches an expert before the blind phase |
+| Demo | simulation; prediction; a sample of the expert flow on a throw-away database per browser session; the dashboard without names (experts numbered, a profession shown only if the expert agreed) |
 
 The dashboard shows each expert's progress per priority tier, the practice hand, the median active time per phase
 and the last login, plus the versions in use. The accounts page makes accounts with a temporary password shown once,
@@ -64,6 +64,43 @@ stack and the output map fills in, with start/pause, single steps and a speed ch
 browser and the page hears about the position only on a pause or a click. One position, chosen by clicking a pixel
 or a cell, is shared by all steps and mapped onto each feature map. Every formula is written as symbols, then what
 each symbol is and where its value comes from, then the numbers substituted. Min-max-scaled pictures of feature maps carry a caption with each map's own range.
+
+## Prediction
+
+The page opens with an upload area and, below it, twenty examples to pick instead. Upload one hand radiograph of
+RAM-H1200 (BMP or PNG as in the dataset, any split, any file name), or pick an example; choose the model run and seed
+in the sidebar. There is no joint detector, so:
+
+1. The image is matched to a dataset hand pixel for pixel (`sim/predict.py`: candidates of the same image size,
+   the file name only orders them). A JPG, or an image that was cropped, resized or edited, is not found and the
+   page says why.
+2. The joint boxes come from the dataset's annotation. Each joint is cut from the image where the dataset cut its
+   ROI (`locate_roi`), resized as the run was trained, and the 16 joints go through the checkpoint on the CPU as one
+   batch; temperature and conformal range come from the run's `calibration.json`.
+3. `components/predict_view.js` plays the process once per result (boxes appear, each joint is scanned and takes
+   its grade colour, then calibration), with a button to skip it; it is skipped when the browser asks for reduced
+   motion.
+4. The hand is shown with every box labelled with its joint (R, U, MCP-I, PIP-S, …) and coloured by its grade
+   (green, yellow-green, yellow, yellow-orange, orange, red for grades 0 to 5; grade 4 does not occur, so orange is
+   never drawn), and the hand score, the sum of the 16 grades.
+5. A click on a box (or Enter on it) opens a callout joined to the box by a line: grade and its probability, then
+   the probability of every grade. The predicted grade's row is filled, the joint's conformal range is a dashed
+   frame around its grades and the grades outside it are dimmed; the "Label Dataset" checkbox (on at first)
+   outlines the dataset grade's row. The joint crop sits below; a click opens a viewer of it at its own resolution
+   with zoom (wheel, buttons), panning, rotation (90° steps and a slider), flips, brightness, contrast and negative.
+   The crops are small (median 170 px, 96 % at most 200 px wide in the test split), so the viewer scales the crop up
+   3x once with the browser's high-quality resampling; that smooths the picture but adds no detail. The viewer
+   changes only the display, never the prediction.
+
+The examples are the test hands of the selected run and seed that the model graded best: the 30 best by the run's
+`predictions.csv` (most joints exactly right, then the smallest error of the hand score, then the most eroded
+joints, then confidence; hands graded 0 everywhere are left out), graded again on the CPU as the page does and
+ranked again (the first 20 are shown), so that an example shows what its caption says. A joint whose top two grades are almost tied can flip
+between the run's GPU logits and the CPU: the final run's best hand by `predictions.csv` drops to sixth this way.
+This takes a few seconds once per run and seed.
+
+The numbers equal the run's stored logits up to the CPU-vs-GPU differences described below. An upload stays in
+memory and is not written anywhere.
 
 ## Where the numbers come from
 
@@ -235,6 +272,12 @@ checkpoints, the trace of the real checkpoint against its stored logits; and tha
 an error (default selection, validation split, positions on the edges, a recalibration run). Without them those
 tests are skipped.
 
+The prediction tests decode uploads (grey, RGB with equal channels, alpha, non-8-bit), find a hand by its pixels
+whatever its file name and reject an edited one, check that every crop equals the dataset's ROI, and grade a hand
+with a stand-in model against probabilities, sets and sums worked out by hand; with the real data, a real hand goes
+through a real checkpoint and its logits are compared with the stored ones. The example ranking is checked on a
+synthetic `predictions.csv` (order, filters, ties) and on a page prediction.
+
 The validation tests cover the priority list, the store's locking rules, the timing, the activity endpoint, the
 model-output file, login, sessions, lockout and password changes on synthetic data; with the study files present
 they also score and review a whole hand on the expert page, check the consent and practice-hand gates, the dashboard
@@ -248,6 +291,7 @@ against scikit-learn and Krippendorff's published example.
 - `server.py`: entry point with the login, logout and activity routes; `streamlit_app.py`: page navigation per
   role.
 - `views/simulation.py`: the simulation page (sidebar selection, then the steps in order).
+- `views/predict.py`: the prediction page (upload, match, grade, then `components/predict_view.js`).
 - `views/expert.py`: the expert validation page; `views/consent.py`, `password.py`, `dashboard.py`,
   `accounts.py`: consent and profile, password change, progress, account management.
 - `validation/`: priority list, practice hand, store, login and sessions (`auth.py`, `login_page.py`), model
@@ -258,6 +302,6 @@ against scikit-learn and Krippendorff's published example.
 - `sim/`: computation without Streamlit.
 - `components/`: browser widgets (`st.components.v2`) with their JavaScript.
 - `ui.py`: cached loaders, number formatting, the shared position.
-- `text_id.py`, `text_val.py`: all user-facing text.
+- `text_id.py`, `text_pred.py`, `text_val.py`: all user-facing text.
 
 No data, checkpoints or run outputs are stored in the repository.
