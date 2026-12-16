@@ -278,3 +278,42 @@ tail -f runs/_launch_logs/rtx.log            # likewise colab_vm1.log, colab_vm2
 uv run python scripts/colab_ctl.py status     # Colab sessions and jobs
 rclone --config "$RCLONE_CONF" lsf --dirs-only "$THESIS_FINAL_REMOTE/runs" | grep _done_   # what is on the remote
 ```
+
+## 9. Appendix comparisons, group A: backbone and initialisation (pre-registered 2026-12-17)
+
+Written and committed **before** any of these runs started. These runs answer "why this choice and not another"
+for the appendix only. **They never reselect the model:** Bab IV keeps reporting the locked final model of
+section 1, whatever these runs show. A result that favours an alternative is reported as it is in the appendix and
+named in Bab V (limitations / future work).
+
+### 9.1 Runs
+
+Identical recipe to the final model (section 1); only `backbone=` changes. No per-backbone hyperparameter tuning
+(stated as a limitation in the appendix). ViT-S keeps its catalogue schedule (layer-wise lr decay 0.75, linear
+warm-up 0.1 of the epochs, `configs/backbone/vit_small.yaml`), standard practice for ViT fine-tuning. Same seeds
+(42, 1337, 2026), `evaluate.n_boot=2000`. Names use the prefix `appx_`, not `done_`, so that the deployed
+validation app (which copies every `_done_` run) does not pick them up.
+
+| ID | Question | Override | Colab (L4), main | RTX 3060, replication |
+|---|---|---|---|---|
+| A1a | ResNet-34 vs ConvNeXt-T | `backbone=convnext_tiny` | `appx_colab_convnext` | `appx_rtx_convnext` |
+| A1b | ResNet-34 vs ViT-S/16 | `backbone=vit_small` | `appx_colab_vit` | `appx_rtx_vit` |
+
+No new runs for the rest of group A:
+
+- A2, ImageNet pretraining vs scratch: the existing `done_*_abl_scratch_e200` (section 2, R3). Scratch with 50
+  epochs is not rerun: 200 epochs is the stronger opponent.
+- A3, self-supervised pretraining (MAE, DINO, ChronoCon): not run in this repo. The appendix cites the exploratory
+  study (new-slr, RQ1) and the literature, and says that those numbers cannot be reproduced from this repo.
+
+### 9.2 Analysis (fixed before the runs)
+
+- `compare`, per hardware: final vs A1a and final vs A1b (Colab: base `261210215346_done_colab_final`; RTX: base
+  `261210212642_done_rtx_final`). Paired patient-level bootstrap of the seed means, 2,000 resamples, seed 0; Holm
+  per comparison over the 7 benchmark metrics (QWK, MAE, BACC, ACC, W1-ACC, P/N-SEN, P/N-ACC); `p_holm_all` is
+  also reported. The Colab pair is the reported one; the RTX pair is the cross-hardware replication.
+- Conformal results (marginal coverage, mean set size, coverage per DGCP group) per backbone: descriptive, from
+  each run's `results.json` (stages 5-6 run automatically).
+- Compute cost per backbone (`cost` command): parameters, GMACs per joint (1 x 224 x 224), fp32 inference time per
+  joint on one GPU (batch 1 latency and batch 32 throughput, RTX 3060, all backbones measured in the same session),
+  and training time per seed from each run's `train.json` (per hardware).
