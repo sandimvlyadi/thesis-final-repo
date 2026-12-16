@@ -327,10 +327,11 @@ a one-epoch end-to-end smoke run on 256 joints (scratchpad, not kept).
 | Queue | Order | Status |
 |---|---|---|
 | RTX 3060 (`rtx_appx.sh`) | A1a, A1b | started 2026-12-17 01:55 |
-| Colab L4, session `appx` (`colab_appx.sh`) | A1a, A1b | try 1 (01:55): VM vanished 30 s after the first job started (no log on the remote, no compute units used); try 2 started 02:01, first L4 request refused (HTTP 503), retrying |
+| Colab L4, session `appx` (`colab_appx.sh`) | A1a, A1b | NOT RUN, on hold. Try 1 (01:55) and try 2 (02:01; L4 refused twice with HTTP 503, granted at 02:19): the VM vanished 30-90 s after the first job started, before any log reached the remote; no compute units used |
+| Colab diagnostic, session `diag` (`diag_appx.sh`) | idle VM, then a ConvNeXt smoke run | 02:23-02:30: the VM vanished **while idle** (a `sleep` loop, 1.8 of 54 GB RAM used), 70 s after setup; `colab sessions` then reports no session on the server. So the cause is on the Colab side, not the backbones. The 503 message suggests opening colab.research.google.com in a browser to accept the Terms of Service; the CLI (google-colab-cli 0.8.1) is unchanged since 2026-12-05 |
 
 Scripts and logs (gitignored): `runs/_launch_logs/scripts/{rtx_appx,colab_appx}.sh`,
-`runs/_launch_logs/{rtx_appx,colab_appx,colab_appx_try1}.log`. Each queue sends a Telegram/ntfy message when it ends.
+`runs/_launch_logs/{rtx_appx,colab_appx,colab_appx_try1,diag_appx}.log`. Each queue sends a Telegram/ntfy message when it ends.
 
 ```bash
 set -a; source .env; set +a
