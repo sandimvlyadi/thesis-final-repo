@@ -317,3 +317,30 @@ No new runs for the rest of group A:
 - Compute cost per backbone (`cost` command): parameters, GMACs per joint (1 x 224 x 224), fp32 inference time per
   joint on one GPU (batch 1 latency and batch 32 throughput, RTX 3060, all backbones measured in the same session),
   and training time per seed from each run's `train.json` (per hardware).
+
+### 9.3 Execution
+
+All runs on commit `44e1fe7` (branch `appendix-a-backbones`: this section + the `cost` command; the training code
+is the same as `6a67e37`). Before the launch, both backbones passed `check --stage 3 profile=gpu backbone=<b>` and
+a one-epoch end-to-end smoke run on 256 joints (scratchpad, not kept).
+
+| Queue | Order | Status |
+|---|---|---|
+| RTX 3060 (`rtx_appx.sh`) | A1a, A1b | started 2026-12-17 01:55 |
+| Colab L4, session `appx` (`colab_appx.sh`) | A1a, A1b | try 1 (01:55): VM vanished 30 s after the first job started (no log on the remote, no compute units used); try 2 started 02:01, first L4 request refused (HTTP 503), retrying |
+
+Scripts and logs (gitignored): `runs/_launch_logs/scripts/{rtx_appx,colab_appx}.sh`,
+`runs/_launch_logs/{rtx_appx,colab_appx,colab_appx_try1}.log`. Each queue sends a Telegram/ntfy message when it ends.
+
+```bash
+set -a; source .env; set +a
+# RTX
+uv run python -m thesis_final run profile=gpu profile.sync.enabled=true run.name=appx_rtx_convnext evaluate.n_boot=2000 backbone=convnext_tiny
+uv run python -m thesis_final run profile=gpu profile.sync.enabled=true run.name=appx_rtx_vit evaluate.n_boot=2000 backbone=vit_small
+# Colab (same retry loop as section 8, step 2)
+C="uv run python scripts/colab_ctl.py"
+$C up -s appx --gpu L4
+$C run -s appx --job appx_colab_convnext -- run profile=colab run.name=appx_colab_convnext evaluate.n_boot=2000 backbone=convnext_tiny
+$C run -s appx --job appx_colab_vit      -- run profile=colab run.name=appx_colab_vit evaluate.n_boot=2000 backbone=vit_small
+$C stop -s appx
+```
