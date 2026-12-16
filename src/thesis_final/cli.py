@@ -17,6 +17,8 @@ Commands:
             model, preprocessing and calibration of a run folder (--model-run)
   compare   evaluated run folders against a base run and the published benchmark: paired patient-level
             bootstrap of the seed means, Holm correction -> <base>/compare/compare.{json,md}
+  cost      compute cost of the backbones of run folders (parameters, GMACs, fp32 inference time on one
+            device, training time per seed) -> <base>/cost/cost.{json,md}
 
 Examples: python -m thesis_final run profile=colab            # final model, 3 seeds
           python -m thesis_final run profile=gpu backbone=vit_small run.name=vit
@@ -102,6 +104,16 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument('--seed', type=int, default=0, help='bootstrap RNG seed (default 0)')
     p.add_argument('--out', help='output folder (default <base>/compare)')
 
+    p = sub.add_parser('cost', help='compute cost of the backbones of run folders (params, GMACs, time)')
+    p.add_argument('overrides', nargs='*', help='only profile=... (where runs/ is)')
+    p.add_argument('--base', required=True, help='base run folder, as a path or a name under runs/')
+    p.add_argument('--vs', nargs='*', default=[], help='other run folders (paths or names)')
+    p.add_argument('--device', default='cuda', help='inference timing device, the same for every run (default cuda)')
+    p.add_argument('--warmup', type=int, default=10, help='untimed passes before timing (default 10)')
+    p.add_argument('--iters', type=int, default=50, help='timed passes; the median is reported (default 50)')
+    p.add_argument('--batch', type=int, default=32, help='batch size of the throughput timing (default 32)')
+    p.add_argument('--out', help='output folder (default <base>/cost)')
+
     p = sub.add_parser('run', help='full pipeline, stages 2-6 (training, logits, TS + conformal, evaluation)')
     p.add_argument('overrides', nargs='*', help='key=value, e.g. profile=colab backbone=vit_small run.name=vit')
     return ap
@@ -127,6 +139,8 @@ def main(argv: list[str] | None = None) -> int:
             return _figures(cfg, args.run)
         if args.command == 'compare':
             return _compare(cfg, args)
+        if args.command == 'cost':
+            return _cost(cfg, args)
         if args.command == 'infer':
             return _infer(cfg, Path(args.checkpoint_dir).expanduser(), args.evaluate)
         if args.command == 'run':
@@ -295,6 +309,28 @@ def _compare(cfg, args) -> int:
         sig = [r['metric'] for r in fam['rows'] if r['p_holm'] < 0.05]
         print(f'{fam["base"]} vs {fam["other"]}: significant after Holm: {", ".join(sig) or "none"}')
     print(f'Tables: {Path(result["out_dir"]) / "compare.md"}')
+    return 0
+
+
+def _cost(cfg, args) -> int:
+    from .cost import CostError, run_cost
+
+    base = _resolve_run(cfg, args.base, '--base')
+    others = [_resolve_run(cfg, r, '--vs') for r in args.vs]
+    out = Path(args.out).expanduser() if args.out else None
+    try:
+        result = run_cost(
+            base, others, out_dir=out, device=args.device, warmup=args.warmup, iters=args.iters, batch=args.batch
+        )
+    except CostError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    for row in result['rows']:
+        print(
+            f'{row["run"]} ({row["backbone"]}): {row["params"] / 1e6:.2f} M params, {row["gmacs"]:.3f} GMACs, '
+            f'{row["latency_ms"]:.2f} ms (batch 1), {row["batch_ms_per_joint"]:.3f} ms/joint (batch {args.batch})'
+        )
+    print(f'Table: {Path(result["out_dir"]) / "cost.md"}')
     return 0
 
 
