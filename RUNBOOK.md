@@ -438,3 +438,42 @@ Scripts and logs (gitignored): `runs/_launch_logs/scripts/{bisect_setup,bisect_c
 `probe_upload.log` (2026-12-17 morning) is inconclusive: rclone was not installed, so no write took place.
 
 To use Colab again, first run `probe_write.sh` (about 0.2 units): resume only if the VM survives the Drive write.
+
+## 11. Appendix comparisons, group B: conformal score, output form and calibration (pre-registered 2026-12-18)
+
+Written and committed **before** the code and the runs. Same rule as section 9: appendix only, **never a
+reselection** of the locked final model (section 1). No GPU: every arm reruns only stages 5-6 (`evaluate
+--logits-dir`) on the logits of the two final runs, so nothing is retrained and Colab is not needed (section 10).
+
+### 11.1 Arms
+
+Each arm changes one setting of the final recipe; everything else (split of the validation patients, T grid,
+alpha 0.10, DGCP groups {0}, {1}, {2,3,5}, `min_class_n` 100, `score_tol`, seeds 42/1337/2026) stays as in section 1.
+New config keys, whose defaults reproduce the final model exactly: `calibrate.score` (`aps`), `calibrate.output`
+(`range`), `calibrate.method` (`ts`), `calibrate.raps_lambda` (0.01), `calibrate.raps_kreg` (1).
+
+| ID | Question | Override | Run name (Colab base / RTX base) |
+|---|---|---|---|
+| B1a | APS vs LAC | `calibrate.score=lac` (score 1 - p_y) | `appx_colab_cp_lac` / `appx_rtx_cp_lac` |
+| B1b | APS vs RAPS | `calibrate.score=raps` (non-randomised; lambda 0.01, k_reg 1, fixed a priori: with 5 classes a tuned k_reg has no room) | `appx_colab_cp_raps` / `appx_rtx_cp_raps` |
+| B2 | range [min, max] vs the raw set | `calibrate.output=set` | `appx_colab_cp_set` / `appx_rtx_cp_set` |
+| B3a | TS vs no calibration | `calibrate.method=none` (T = 1) | `appx_colab_cal_none` / `appx_rtx_cal_none` |
+| B3b | TS vs vector scaling | `calibrate.method=vector` (per-class scale and bias, 2k parameters, NLL on half A by L-BFGS from w = 1, b = 0) | `appx_colab_cal_vector` / `appx_rtx_cal_vector` |
+
+For every score the top-1 class always enters the set (as in the final model); with `output=range` the set becomes
+the range [min, max]. Not run: Dirichlet calibration (its ODIR hyperparameters would need tuning; not chosen),
+randomised scores, other alphas and groupings (already in `done_*_conf_*`, section 2).
+
+Bases: `261210215346_done_colab_final` (L4, the run of Bab IV: the reported numbers) and
+`261210212642_done_rtx_final` (RTX 3060: the replication). `evaluate.n_boot=2000` as for every run.
+
+### 11.2 Analysis (fixed before the runs)
+
+- Conformal, every arm vs the final model, descriptive (seed means): marginal coverage, coverage per DGCP group
+  (grade 0, grade 1, grades >= 2), mean set size, singleton share. For B2 also the share of raw APS sets that are
+  not contiguous (the reason the final model reports a range).
+- Calibration on the test split, B3 arms vs TS, descriptive: NLL, Brier, ECE, classwise ECE (15 bins).
+- B3b changes the predicted grade (TS and T = 1 do not): `compare --base <final> --vs <cal_vector>` per hardware,
+  paired patient-level bootstrap, 2,000 resamples, seed 0, Holm over the 7 benchmark metrics.
+- Expected and stated in the appendix whatever the result: every arm keeps the 1 - alpha guarantee by construction
+  (split conformal), so the arms differ in set size and in coverage per group, not in validity.
