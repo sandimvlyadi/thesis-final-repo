@@ -133,6 +133,12 @@ class CalibrateCfg:
     groups: list[list[int]] = field(default_factory=lambda: [[0], [1], [2, 3, 5]])  # SvdH grades, by severity
     min_class_n: int = 100
     score_tol: float = 1e-9
+    # appendix comparisons only (RUNBOOK section 11); the defaults are the final model
+    method: str = 'ts'  # ts | none (T = 1) | vector (vector scaling)
+    score: str = 'aps'  # aps | lac | raps
+    output: str = 'range'  # range [min, max] | set (the raw set)
+    raps_lambda: float = 0.01
+    raps_kreg: int = 1
 
 
 @dataclass
@@ -496,6 +502,11 @@ def validate(cfg: DictConfig, check_cs_path: bool = True) -> None:
         e.append('calibrate.t_grid requires 0 < start <= stop and step > 0')
     if not 0.0 <= c.score_tol < 1e-6:
         e.append('calibrate.score_tol must be in [0, 1e-6) (default 1e-9 = exact boundary)')
+    _one_of(e, 'calibrate.method', c.method, ('ts', 'none', 'vector'))
+    _one_of(e, 'calibrate.score', c.score, ('aps', 'lac', 'raps'))
+    _one_of(e, 'calibrate.output', c.output, ('range', 'set'))
+    if c.raps_lambda < 0 or c.raps_kreg < 0:
+        e.append('calibrate.raps_lambda and calibrate.raps_kreg must be >= 0')
 
     # evaluate
     if cfg.evaluate.ece_bins <= 0 or cfg.evaluate.n_boot < 0:

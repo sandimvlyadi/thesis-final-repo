@@ -299,6 +299,8 @@ def reliability_bins(conf: np.ndarray, correct: np.ndarray, n_bins: int):
 
 def reliability_diagram(rd: RunData, st: Style) -> Figure:
     temps = rd.results['temperature']['per_seed']
+    if None in temps.values():
+        raise Skip('tanpa temperature (calibrate.method=vector): diagram reliabilitas tidak digambar')
     conf: dict[str, list] = {'before': [], 'after': []}
     correct: dict[str, list] = {'before': [], 'after': []}
     for s in rd.seeds:

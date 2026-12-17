@@ -136,6 +136,7 @@ Progress: `tail -f runs/_launch_logs/rtx.log` (likewise for the others);
 | Appendix, backbone (group A, A1a/A1b; RTX 3060) | `261210212642_done_rtx_final/compare/` (final vs `appx_rtx_convnext`, `appx_rtx_vit`), `.../cost/`, conformal from each run's `results.json`; summary in section 9.4 |
 | Appendix, pretraining vs scratch (group A, A2) | as "pretraining vs scratch" above |
 | Appendix, self-supervised pretraining (group A, A3) | not run here: new-slr RQ1 + literature (section 9.1) |
+| Appendix, conformal score / output / calibration (group B) | `appx_{colab,rtx}_{cp_lac,cp_raps,cp_set,cal_none,cal_vector}` (`results.json`), `appx_*_cal_vector/compare/`; summary in section 11.4 |
 
 Claims to state with care (from the earlier runs, after Holm): BACC and P/N-SEN beat both benchmark models;
 QWK vs the benchmark ResNet does not survive Holm (raw p 0.049, p_holm about 0.2).
@@ -438,3 +439,115 @@ Scripts and logs (gitignored): `runs/_launch_logs/scripts/{bisect_setup,bisect_c
 `probe_upload.log` (2026-12-17 morning) is inconclusive: rclone was not installed, so no write took place.
 
 To use Colab again, first run `probe_write.sh` (about 0.2 units): resume only if the VM survives the Drive write.
+
+## 11. Appendix comparisons, group B: conformal score, output form and calibration (pre-registered 2026-12-18)
+
+Written and committed **before** the code and the runs. Same rule as section 9: appendix only, **never a
+reselection** of the locked final model (section 1). No GPU: every arm reruns only stages 5-6 (`evaluate
+--logits-dir`) on the logits of the two final runs, so nothing is retrained and Colab is not needed (section 10).
+
+### 11.1 Arms
+
+Each arm changes one setting of the final recipe; everything else (split of the validation patients, T grid,
+alpha 0.10, DGCP groups {0}, {1}, {2,3,5}, `min_class_n` 100, `score_tol`, seeds 42/1337/2026) stays as in section 1.
+New config keys, whose defaults reproduce the final model exactly: `calibrate.score` (`aps`), `calibrate.output`
+(`range`), `calibrate.method` (`ts`), `calibrate.raps_lambda` (0.01), `calibrate.raps_kreg` (1).
+
+| ID | Question | Override | Run name (Colab base / RTX base) |
+|---|---|---|---|
+| B1a | APS vs LAC | `calibrate.score=lac` (score 1 - p_y) | `appx_colab_cp_lac` / `appx_rtx_cp_lac` |
+| B1b | APS vs RAPS | `calibrate.score=raps` (non-randomised; lambda 0.01, k_reg 1, fixed a priori: with 5 classes a tuned k_reg has no room) | `appx_colab_cp_raps` / `appx_rtx_cp_raps` |
+| B2 | range [min, max] vs the raw set | `calibrate.output=set` | `appx_colab_cp_set` / `appx_rtx_cp_set` |
+| B3a | TS vs no calibration | `calibrate.method=none` (T = 1) | `appx_colab_cal_none` / `appx_rtx_cal_none` |
+| B3b | TS vs vector scaling | `calibrate.method=vector` (per-class scale and bias, 2k parameters, NLL on half A by L-BFGS from w = 1, b = 0) | `appx_colab_cal_vector` / `appx_rtx_cal_vector` |
+
+For every score the top-1 class always enters the set (as in the final model); with `output=range` the set becomes
+the range [min, max]. Not run: Dirichlet calibration (its ODIR hyperparameters would need tuning; not chosen),
+randomised scores, other alphas and groupings (already in `done_*_conf_*`, section 2).
+
+Bases: `261210215346_done_colab_final` (L4, the run of Bab IV: the reported numbers) and
+`261210212642_done_rtx_final` (RTX 3060: the replication). `evaluate.n_boot=2000` as for every run.
+
+### 11.2 Analysis (fixed before the runs)
+
+- Conformal, every arm vs the final model, descriptive (seed means): marginal coverage, coverage per DGCP group
+  (grade 0, grade 1, grades >= 2), mean set size, singleton share. For B2 also the share of raw APS sets that are
+  not contiguous (the reason the final model reports a range).
+- Calibration on the test split, B3 arms vs TS, descriptive: NLL, Brier, ECE, classwise ECE (15 bins).
+- B3b changes the predicted grade (TS and T = 1 do not): `compare --base <final> --vs <cal_vector>` per hardware,
+  paired patient-level bootstrap, 2,000 resamples, seed 0, Holm over the 7 benchmark metrics.
+- Expected and stated in the appendix whatever the result: every arm keeps the 1 - alpha guarantee by construction
+  (split conformal), so the arms differ in set size and in coverage per group, not in validity.
+
+### 11.3 Execution
+
+Code on commit `45e1649` (the options of 11.1; defaults checked first: re-evaluating both final runs with the new
+code gives byte-identical `predictions.csv` and the same numbers in `results.json`/`calibration.json`, only the 5
+new config keys are added). CPU only, 2026-12-18 00:09-00:20, all synced to the remote.
+The first two `cal_vector` runs (00:13, 00:17) stopped at the summary line (it formatted a missing temperature);
+fixed in `771bb6e`, the two incomplete folders (never synced) deleted, and both arms rerun at 00:18-00:20.
+
+```bash
+set -a; source .env; set +a
+# runs/_launch_logs/scripts/appx_b.sh -> runs/_launch_logs/appx_b.log
+for hw in colab rtx; do
+  [ $hw = colab ] && base=runs/261210215346_done_colab_final || base=runs/261210212642_done_rtx_final
+  for v in "cp_lac calibrate.score=lac" "cp_raps calibrate.score=raps" "cp_set calibrate.output=set" \
+           "cal_none calibrate.method=none" "cal_vector calibrate.method=vector"; do
+    set -- $v
+    uv run python -m thesis_final evaluate --logits-dir "$base" profile=gpu profile.sync.enabled=true \
+      run.name="appx_${hw}_$1" evaluate.n_boot=2000 "$2"
+  done
+done
+# B3b compare, written into the vector run (the final runs' compare/ folders stay as they are)
+uv run python -m thesis_final compare --base 261210215346_done_colab_final --vs 261218001835_appx_colab_cal_vector --no-benchmark --out runs/261218001835_appx_colab_cal_vector/compare
+uv run python -m thesis_final compare --base 261210212642_done_rtx_final   --vs 261218001927_appx_rtx_cal_vector   --no-benchmark --out runs/261218001927_appx_rtx_cal_vector/compare
+```
+
+Run folders: `261218000955_appx_colab_cp_lac`, `261218001048_appx_colab_cp_raps`, `261218001140_appx_colab_cp_set`,
+`261218001232_appx_colab_cal_none`, `261218001835_appx_colab_cal_vector`; `261218001346_appx_rtx_cp_lac`,
+`261218001443_appx_rtx_cp_raps`, `261218001535_appx_rtx_cp_set`, `261218001630_appx_rtx_cal_none`,
+`261218001927_appx_rtx_cal_vector`.
+
+### 11.4 Results (Colab base = the reported numbers; RTX in brackets)
+
+Test split, 4,272 joints, seed means of 3 seeds; alpha 0.10 (target coverage 0.90 in every group).
+
+| Arm | Marginal coverage | Grade 0 | Grade 1 | Grades >= 2 | Mean set size | Singleton share |
+|---|---:|---:|---:|---:|---:|---:|
+| Final: APS, range, TS | 0.954 (0.960) | 0.963 (0.966) | 0.928 (0.943) | 0.937 (0.949) | 3.12 (3.18) | 0.157 (0.137) |
+| B1a LAC | 0.908 (0.900) | 0.908 (0.902) | 0.907 (0.904) | 0.902 (0.885) | 2.82 (2.71) | 0.239 (0.239) |
+| B1b RAPS | 0.947 (0.956) | 0.953 (0.956) | 0.927 (0.959) | 0.937 (0.952) | 3.02 (3.13) | 0.152 (0.104) |
+| B2 raw set | 0.946 (0.947) | 0.963 (0.966) | 0.897 (0.883) | 0.912 (0.921) | 2.89 (2.93) | 0.157 (0.137) |
+| B3a no calibration | 0.959 (0.964) | 0.971 (0.973) | 0.921 (0.934) | 0.937 (0.948) | 3.13 (3.20) | 0.186 (0.158) |
+| B3b vector scaling | 0.988 (0.986) | 0.997 (0.998) | 0.982 (0.962) | 0.927 (0.942) | 3.15 (3.69) | 0.034 (0.068) |
+
+Calibration on the test split (after the calibration step of each arm):
+
+| Method | NLL | Brier | ECE | Classwise ECE | QWK |
+|---|---:|---:|---:|---:|---:|
+| TS (final) | 0.829 (0.809) | 0.430 (0.422) | 0.028 (0.023) | 0.070 (0.065) | 0.527 (0.535) |
+| None (T = 1) | 0.905 (0.872) | 0.445 (0.435) | 0.094 (0.088) | 0.070 (0.065) | 0.527 (0.535) |
+| Vector scaling | 0.719 (0.712) | 0.379 (0.377) | 0.076 (0.069) | 0.032 (0.030) | 0.263 (0.283) |
+
+- **B1a LAC:** the most efficient sets (2.82 vs 3.12 grades, singleton share 0.24 vs 0.16) with coverage close to
+  the 0.90 target (APS with the range over-covers at 0.95). The group >= 2 is at the target on Colab (0.902) and
+  just below it on RTX (0.885; the per-group guarantee holds in expectation, not per test split). State plainly:
+  on this data LAC gives smaller sets; APS was fixed a priori for its adaptive (instance-dependent) sets.
+- **B1b RAPS:** almost the same as APS (lambda 0.01 is a small penalty with 5 classes); slightly smaller sets.
+- **B2 raw set:** 18.0% (19.7%) of the APS sets have a gap (e.g. {0, 2}), which a clinician cannot read as a range
+  of severity. Closing the gap adds 0.23 (0.25) grades on average and raises the coverage of grade 1 from 0.897
+  to 0.928 (0.883 to 0.943), the group under the target with the raw set.
+- **B3a no calibration:** the same predictions (TS keeps the argmax); TS lowers the top-label ECE from 0.094 to
+  0.028 and the NLL from 0.905 to 0.829. Conformal coverage is valid either way (split conformal does not need
+  calibrated probabilities); the sets are nearly the same.
+- **B3b vector scaling:** lower NLL, Brier and classwise ECE, but its per-class bias learns the class prior of the
+  imbalanced validation half back (bias of grade 0 about +2) and undoes the logit adjustment of training: 98% of
+  the test joints are predicted grade 0 (true share 73%; TS 69%). Paired bootstrap vs the final model (Holm, 7
+  metrics), Colab [RTX]: QWK 0.527 -> 0.263 [0.535 -> 0.283], BACC 0.446 -> 0.299 [0.459 -> 0.319], P/N-SEN
+  0.615 -> 0.058 [0.594 -> 0.069], W1-ACC lower, all p_holm <= 0.004; ACC higher (+0.053 [+0.043], p_holm 0.004
+  [0.006], the majority grade); MAE and P/N-ACC not different. This is the reason the final model uses a
+  one-parameter, argmax-preserving calibration.
+
+Appendix wording: the comparisons support the choices of the final model (TS, the range) or show a trade-off that
+was fixed a priori (APS vs LAC); none of them reselects the model.

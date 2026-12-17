@@ -20,7 +20,7 @@ from typing import Any
 
 import numpy as np
 
-from ..calibrate.core import argmax, prediction_range
+from ..calibrate.core import argmax, prediction_range, prediction_set
 
 
 def level4(score: int) -> int:
@@ -180,8 +180,10 @@ def calibration_metrics(probs: list[list[float]], labels: list[int], n_bins: int
 # ------------------------------------------------------------------ conformal
 
 
-def conformal_ranges(probs: list[list[float]], th: list[float], tol: float = 0.0) -> list[tuple[int, int]]:
-    return [prediction_range(p, th, tol) for p in probs]
+def conformal_ranges(
+    probs: list[list[float]], th: list[float], tol: float = 0.0, score: str = 'aps', lam: float = 0.0, kreg: int = 0
+) -> list[tuple[int, int]]:
+    return [prediction_range(p, th, tol, score, lam, kreg) for p in probs]
 
 
 def conformal_metrics(
@@ -191,8 +193,16 @@ def conformal_metrics(
     th: list[float],
     classes: list[int],
     tol: float = 0.0,
+    score: str = 'aps',
+    lam: float = 0.0,
+    kreg: int = 0,
+    output: str = 'range',
 ) -> dict[str, Any]:
-    """Range coverage, size, size distribution 1..k, and metrics on singleton joints."""
+    """Coverage, size, size distribution 1..k, and metrics on singleton joints.
+
+    ``output='range'`` (the final model) scores the range [min, max] of the set; ``output='set'`` scores the raw
+    set and adds ``noncontiguous_share`` (sets with a gap, e.g. {0, 2}).
+    """
     k = len(classes)
     covered_all: list[float] = []
     covered_ge2: list[float] = []
@@ -201,10 +211,17 @@ def conformal_metrics(
     size_counts = dict.fromkeys(range(1, k + 1), 0)
     sing_gt: list[int] = []
     sing_pred: list[int] = []
+    gaps = 0
     for p, y, g in zip(probs, labels, gt_scores):
-        lo, hi = prediction_range(p, th, tol)
-        sz = hi - lo + 1
-        cov = 1.0 if lo <= y <= hi else 0.0
+        members = prediction_set(p, th, tol, score, lam, kreg)
+        lo, hi = members[0], members[-1]
+        if output == 'set':
+            sz = len(members)
+            cov = 1.0 if y in members else 0.0
+            gaps += sz != hi - lo + 1
+        else:
+            sz = hi - lo + 1
+            cov = 1.0 if lo <= y <= hi else 0.0
         covered_all.append(cov)
         cov_per_c[y].append(cov)
         if y >= 2:  # class index >= 2 = grade >= 2
@@ -228,7 +245,7 @@ def conformal_metrics(
     else:
         singleton = {'n_singletons': 0, 'n_total': n, 'proportion': 0.0, **dict.fromkeys(sing_keys)}
 
-    return {
+    out: dict[str, Any] = {
         'marginal_coverage': sum(covered_all) / n,
         'coverage_ge2': sum(covered_ge2) / len(covered_ge2) if covered_ge2 else 0.0,
         'coverage_per_grade': {
@@ -241,6 +258,9 @@ def conformal_metrics(
         'quantiles_per_grade': {str(classes[c]): th[c] for c in range(k)},
         'singleton_subset_metrics': singleton,
     }
+    if output == 'set':
+        out['noncontiguous_share'] = gaps / n
+    return out
 
 
 # ------------------------------------------------------------------ aggregation
