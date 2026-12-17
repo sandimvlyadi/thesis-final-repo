@@ -336,9 +336,10 @@ def _cost(cfg, args) -> int:
 
 def _report(cfg, run_dir: Path, results: dict) -> None:
     m, cp = results['classification']['mean'], results['conformal']['mean']
+    t = results['temperature']['mean']  # None with calibrate.method=vector
     print(
         f'Mean of {len(cfg.run.seeds)} seed(s): BACC4={m["bacc4"]:.4f} QWK={m["qwk"]:.4f} '
-        f'T={results["temperature"]["mean"]:.4f} coverage={cp["marginal_coverage"]:.2%} '
+        f'T={"-" if t is None else f"{t:.4f}"} coverage={cp["marginal_coverage"]:.2%} '
         f'set size={cp["mean_set_size"]:.4f}'
     )
     print(f'Report: {run_dir / "report.md"}')

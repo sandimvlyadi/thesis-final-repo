@@ -138,3 +138,22 @@ def test_run_evaluate_variants(fake_logits: Path, tmp_path: Path, overrides):  #
     if 'calibrate.method=vector' in overrides:
         assert res['temperature']['mean'] is None
         assert '| s42 | — |' in (out / 'report.md').read_text()
+
+
+def test_cli_evaluate_vector_scaling(fake_logits: Path, tmp_path: Path, capsys):  # noqa: F811
+    from thesis_final.cli import main as cli_main
+
+    runs = tmp_path / 'runs'
+    rc = cli_main(
+        [
+            'evaluate',
+            '--logits-dir',
+            str(fake_logits),
+            'profile=local',
+            'run.seeds=[42,1337]',
+            'run.name=vec',
+            f'profile.runs_root={runs}',
+            'calibrate.method=vector',
+        ]
+    )
+    assert rc == 0 and ' T=- ' in capsys.readouterr().out
