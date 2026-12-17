@@ -136,6 +136,7 @@ Progress: `tail -f runs/_launch_logs/rtx.log` (likewise for the others);
 | Appendix, backbone (group A, A1a/A1b; RTX 3060) | `261210212642_done_rtx_final/compare/` (final vs `appx_rtx_convnext`, `appx_rtx_vit`), `.../cost/`, conformal from each run's `results.json`; summary in section 9.4 |
 | Appendix, pretraining vs scratch (group A, A2) | as "pretraining vs scratch" above |
 | Appendix, self-supervised pretraining (group A, A3) | not run here: new-slr RQ1 + literature (section 9.1) |
+| Appendix, conformal score / output / calibration (group B) | `appx_{colab,rtx}_{cp_lac,cp_raps,cp_set,cal_none,cal_vector}` (`results.json`), `appx_*_cal_vector/compare/`; summary in section 11.4 |
 
 Claims to state with care (from the earlier runs, after Holm): BACC and P/N-SEN beat both benchmark models;
 QWK vs the benchmark ResNet does not survive Holm (raw p 0.049, p_holm about 0.2).
