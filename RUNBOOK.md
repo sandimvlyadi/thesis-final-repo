@@ -551,3 +551,47 @@ Calibration on the test split (after the calibration step of each arm):
 
 Appendix wording: the comparisons support the choices of the final model (TS, the range) or show a trade-off that
 was fixed a priori (APS vs LAC); none of them reselects the model.
+
+## 12. Appendix comparisons, groups C and D: ordinal head and class balancing (pre-registered 2026-12-18)
+
+Written and committed **before** the code and the runs. Same rule as sections 9 and 11: appendix only, **never a
+reselection** of the locked final model (section 1). RTX 3060 only (Colab on hold, section 10), so the base is
+`261210212642_done_rtx_final` (same hardware, same commit family). Arms chosen by the user 2026-12-18; their
+settings follow the exploratory study (new-slr, RQ2), where C1 and C2 had the highest validation scores of the
+ordinal formulations, so that the appendix can cross-reference it.
+
+### 12.1 Arms
+
+Identical recipe to the final model (ResNet-34, ImageNet, strong augmentation, AdamW, cosine schedule, 50 epochs /
+2000 steps, checkpoint on validation QWK, TS + DGCP conformal, seeds 42/1337/2026, `evaluate.n_boot=2000`); only
+the settings below change. New config keys, whose defaults reproduce the final model exactly: `train.head`
+(`softmax`), `train.corn_weight` (0.5), `train.class_weight` (`none`), `train.sampler` (`shuffle`).
+
+| ID | Question | Override | Run name |
+|---|---|---|---|
+| C1 | softmax + LA vs an ordinal head | `train.head=corn` (CORN, Shi et al. 2023: K-1 conditional logits; logit adjustment with the conditional prior log-odds, tau 1) | `appx_rtx_corn_la` |
+| C2 | softmax + LA vs softmax + LA + an ordinal regulariser | `train.head=softmax_corn` (the final softmax head + LA, plus an auxiliary CORN head with conditional LA, loss CE + 0.5 * CORN; predictions from the softmax head) | `appx_rtx_cornreg` |
+| D1 | LA vs class weights | `train.logit_adjust_tau=0 train.class_weight=inv_freq` (CE weights n / (K n_c), normalised to mean 1) | `appx_rtx_cweight` |
+| D2 | LA vs oversampling | `train.logit_adjust_tau=0 train.sampler=balanced` (sampling with replacement, weight 1 / n_c, N draws per epoch, generator seeded once per seed) | `appx_rtx_oversample` |
+
+CORN output: the K-1 conditional probabilities give P(Y > k) by a cumulative product and the class probabilities
+p_c = P(Y > c-1) - P(Y > c) (clipped at 1e-7 and renormalised). Stage 4 stores **log p_c** as the 5 class logits, so
+stages 5-6 are unchanged: softmax(log p / T) is temperature scaling of p, the predicted grade is the argmax of p
+(the same decoding as every other arm; the original CORN rank decoding is not used), and checkpoint selection uses
+the same argmax. C2 stores the logits of its softmax head. Differences to new-slr, stated in the appendix: its anchor
+used base augmentation and an inverse-square-root sampler, and its class weights were inverse-square-root.
+
+Not run: other ordinal losses (CORAL, cumulative link, SORD, focal ordinal) and other balancing methods (focal, CB
+loss, LDAM-DRW): weaker in new-slr and out of the time budget.
+
+### 12.2 Analysis (fixed before the runs)
+
+- `compare`, RTX base `261210212642_done_rtx_final`: group C = final vs C1 and C2 (output in the C1 run's
+  `compare/`), group D = final vs D1 and D2 (output in the D1 run's `compare/`); `--no-benchmark`. Paired
+  patient-level bootstrap of the seed means, 2,000 resamples, seed 0, Holm per comparison over the 7 benchmark
+  metrics (QWK, MAE, BACC, ACC, W1-ACC, P/N-SEN, P/N-ACC); `p_holm_all` also reported.
+- Descriptive, from each run's `results.json`: conformal coverage per DGCP group, mean set size, singleton share,
+  ECE after TS; and for D, the existing `261210224606_done_rtx_abl_tau0` (plain CE, no balancing) as the reference
+  of "no mitigation".
+- Bab IV is unchanged whatever the result; an arm that beats the final model is reported as such in the appendix and
+  named in Bab V.
