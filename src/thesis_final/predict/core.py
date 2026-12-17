@@ -269,8 +269,8 @@ def run_predict(
     seed_info: dict[str, Any] = {}
     for seed in seeds:
         a, t0 = assets[seed], time.time()
-        model, meta = load_checkpoint(a['checkpoint'], cfg.backbone, len(classes))
-        r = predict_logits(model, loader, cfg.profile.device)
+        model, meta = load_checkpoint(a['checkpoint'], cfg.backbone, len(classes), cfg.train.head)
+        r = predict_logits(model, loader, cfg.profile.device, cfg.train.head, len(classes))
         if r['case'] != [x['case'] for x in records] or r['joint'] != [x['joint'] for x in records]:
             raise PredictError('loader output order differs from the records')
         sdir = out_dir / f's{seed}'

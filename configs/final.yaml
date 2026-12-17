@@ -68,6 +68,11 @@ train:                       # stage 3
   seed_aug: true
   drop_last: false
   workers: 4                 # TRAINING DataLoader workers are part of the recipe: they determine the augmentation stream
+  # Appendix comparisons only (RUNBOOK section 12). These defaults are the final model:
+  head: softmax              # softmax | corn (CORN, K-1 logits) | softmax_corn (softmax + auxiliary CORN head)
+  corn_weight: 0.5           # weight of the auxiliary CORN loss (softmax_corn)
+  class_weight: none         # none | inv_freq (n / (K n_c), mean 1)
+  sampler: shuffle           # shuffle | balanced (with replacement, weight 1 / n_c)
 
 infer:                       # stage 4 (fp32, no autocast)
   batch_size: 32

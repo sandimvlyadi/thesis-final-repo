@@ -115,6 +115,11 @@ class TrainCfg:
     seed_aug: bool = True
     drop_last: bool = False
     workers: int = 4
+    # appendix comparisons only (RUNBOOK section 12); the defaults are the final model
+    head: str = 'softmax'  # softmax | corn | softmax_corn
+    corn_weight: float = 0.5  # weight of the auxiliary CORN loss (softmax_corn)
+    class_weight: str = 'none'  # none | inv_freq
+    sampler: str = 'shuffle'  # shuffle | balanced (with replacement, 1 / n_c)
 
 
 @dataclass
@@ -478,6 +483,11 @@ def validate(cfg: DictConfig, check_cs_path: bool = True) -> None:
         e.append('train.layer_decay must be in (0, 1]')
     if not 0.0 <= t.warmup < 1.0:
         e.append('train.warmup must be in [0, 1) (fraction of epochs)')
+    _one_of(e, 'train.head', t.head, ('softmax', 'corn', 'softmax_corn'))
+    _one_of(e, 'train.class_weight', t.class_weight, ('none', 'inv_freq'))
+    _one_of(e, 'train.sampler', t.sampler, ('shuffle', 'balanced'))
+    if t.corn_weight < 0:
+        e.append('train.corn_weight must be >= 0')
 
     # infer
     if cfg.infer.batch_size <= 0:
