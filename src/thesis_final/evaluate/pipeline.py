@@ -14,7 +14,7 @@ from typing import Any
 
 from omegaconf import DictConfig, OmegaConf
 
-from ..calibrate.core import argmax, calibrate, temp_probs
+from ..calibrate.core import argmax, cal_probs, calibrate, prediction_set, temp_probs
 from ..logits import LogitsError, LogitSet, load_logits
 from ..runs import RUN_TZ
 from .metrics import (
@@ -48,12 +48,13 @@ def evaluate_seed(val: LogitSet, test: LogitSet, cfg: DictConfig) -> dict[str, A
     """Stage 5 (validation only), then stage 6 (test). Returns the calibration, metrics and prediction rows."""
     classes = list(cfg.data.classes)
     cal = calibrate(val, cfg.calibrate, classes)  # the test split never enters calibration
-    t, th, tol = cal['T'], cal['q_grade'], cal['score_tol']
+    th, tol = cal['q_grade'], cal['score_tol']
+    sargs = (cal['score'], cal['raps_lambda'], cal['raps_kreg'])
 
     p_raw = temp_probs(test.logits, 1.0)
-    p_ts = temp_probs(test.logits, t)
+    p_ts = cal_probs(test.logits, cal)  # 'ts' in the names below: the calibrated probabilities of any method
     pred = [classes[argmax(p)] for p in p_ts]
-    ranges = conformal_ranges(p_ts, th, tol)
+    ranges = conformal_ranges(p_ts, th, tol, *sargs)
     rows = [
         {
             'case': test.case[i],
@@ -68,6 +69,11 @@ def evaluate_seed(val: LogitSet, test: LogitSet, cfg: DictConfig) -> dict[str, A
         }
         for i in range(len(test))
     ]
+    if cal['output'] == 'set':  # appendix (RUNBOOK section 11): the raw set, e.g. "0|2"
+        for i, r in enumerate(rows):
+            members = prediction_set(p_ts[i], th, tol, *sargs)
+            r['set_members'] = '|'.join(str(classes[c]) for c in members)
+            r['set_size'] = len(members)
 
     n_bins = cfg.evaluate.ece_bins
     out = {
@@ -75,7 +81,7 @@ def evaluate_seed(val: LogitSet, test: LogitSet, cfg: DictConfig) -> dict[str, A
         'classification': classification_metrics(test.gt, pred, classes),
         'calibration_before_ts': calibration_metrics(p_raw, test.labels, n_bins),
         'calibration_after_ts': calibration_metrics(p_ts, test.labels, n_bins),
-        'conformal': conformal_metrics(p_ts, test.labels, test.gt, th, classes, tol),
+        'conformal': conformal_metrics(p_ts, test.labels, test.gt, th, classes, tol, *sargs, cal['output']),
         'rows': rows,
     }
     if cfg.evaluate.n_boot > 0:
@@ -127,8 +133,9 @@ def run_evaluate(cfg: DictConfig, logits_dir: Path, run_dir: Path, log=print) ->
         per[f's{seed}'] = res
         sources[f's{seed}'] = {s: {'path': sets[s].path, 'sha256': sets[s].sha256, 'n': len(sets[s])} for s in SPLITS}
         c = res['classification']
+        t_seed = res['calibration_json']['T']
         log(
-            f's{seed}: T={res["calibration_json"]["T"]:.1f} BACC4={c["bacc4"]:.4f} QWK={c["qwk"]:.4f} '
+            f's{seed}: T={"-" if t_seed is None else f"{t_seed:.1f}"} BACC4={c["bacc4"]:.4f} QWK={c["qwk"]:.4f} '
             f'set size={res["conformal"]["mean_set_size"]:.4f}'
         )
 
@@ -139,7 +146,10 @@ def run_evaluate(cfg: DictConfig, logits_dir: Path, run_dir: Path, log=print) ->
         'seeds': seeds,
         'source_logits': {'dir': str(logits_dir), 'per_seed': sources},
         'calibrate': OmegaConf.to_container(cfg.calibrate, resolve=True),
-        'temperature': {'mean': statistics.mean(temps.values()), 'per_seed': temps},
+        'temperature': {  # None with calibrate.method=vector (no temperature)
+            'mean': None if None in temps.values() else statistics.mean(temps.values()),
+            'per_seed': temps,
+        },
         'thresholds': {
             k: {f: v['calibration_json'][f] for f in ('n_cal_grade', 'q_source', 'q_grade')} for k, v in per.items()
         },

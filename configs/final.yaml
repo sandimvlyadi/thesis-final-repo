@@ -91,6 +91,12 @@ calibrate:                   # stage 5 (validation logits only)
   score_tol: 1.0e-9          # a class enters the set if score <= q + score_tol. 1e-9 = exact boundary, identical
                              # on every machine. 0 = strict comparison: whether a score of 1 passes a threshold
                              # of 1 is then decided by libm rounding and differs between platforms
+  # Appendix comparisons only (RUNBOOK section 11). These defaults are the final model:
+  method: ts                 # ts | none (T = 1) | vector (vector scaling, per-class scale + bias)
+  score: aps                 # aps | lac (1 - p) | raps (APS + raps_lambda * max(0, rank - raps_kreg))
+  output: range              # range [min, max] of the set | set (the raw set)
+  raps_lambda: 0.01
+  raps_kreg: 1
 
 evaluate:                    # stage 6
   ece_bins: 15

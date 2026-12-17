@@ -181,11 +181,14 @@ def scan_images(root: Path, cfg: DictConfig) -> tuple[list[dict], dict[str, Any]
 
 def seed_rows(records: list[dict], logits: np.ndarray, cal: dict[str, Any], classes: list[int]) -> list[dict]:
     """``predictions.csv`` rows (same columns and arithmetic as stage 6, ``evaluate_seed``)."""
-    from ..calibrate.core import argmax, temp_probs
+    from ..calibrate.core import argmax, cal_probs
     from ..evaluate.metrics import conformal_ranges
 
-    p_ts = temp_probs(logits.tolist(), cal['T'])  # same as load_logits + evaluate_seed
-    ranges = conformal_ranges(p_ts, cal['q_grade'], cal['score_tol'])
+    if cal.get('output', 'range') != 'range':
+        raise SystemExit('predict reports a range; this run uses calibrate.output=set (appendix only)')
+    p_ts = cal_probs(logits.tolist(), cal)  # same as load_logits + evaluate_seed
+    sargs = (cal.get('score', 'aps'), cal.get('raps_lambda', 0.0), cal.get('raps_kreg', 0))
+    ranges = conformal_ranges(p_ts, cal['q_grade'], cal['score_tol'], *sargs)
     return [
         {
             'case': r['case'],

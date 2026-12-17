@@ -1,5 +1,9 @@
 """Stage 5: temperature scaling + grouped (DGCP) Mondrian conformal prediction. Uses VALIDATION logits only.
 
+The final model uses ``calibrate.method=ts``, ``calibrate.score=aps`` and ``calibrate.output=range`` (the defaults).
+The other values (LAC and RAPS scores, the raw set, no calibration, vector scaling) exist only for the appendix
+comparisons of RUNBOOK section 11.
+
 Plain Python with a fixed summation order, so that the numbers do not depend on BLAS or vectorisation and
 are reproducible bit for bit on a given platform.
 """
@@ -74,6 +78,48 @@ def fit_temperature(logits: list[list[float]], labels: list[int], grid: list[flo
     return best_t, best_nll
 
 
+def vector_probs(logits: list[list[float]], w: list[float], b: list[float]) -> list[list[float]]:
+    """Vector scaling (Guo et al., ICML 2017): ``softmax(w * logit + b)``, one scale and one bias per class."""
+    return [softmax_row([wc * x + bc for x, wc, bc in zip(row, w, b)]) for row in logits]
+
+
+def fit_vector(logits: list[list[float]], labels: list[int]) -> tuple[list[float], list[float], float]:
+    """Vector scaling fitted by the mean NLL with L-BFGS from w = 1, b = 0. Returns (w, b, NLL).
+
+    Appendix only (RUNBOOK section 11, B3b). The optimiser runs in numpy/scipy; the returned NLL is recomputed
+    in plain Python from the fitted parameters.
+    """
+    import numpy as np
+    from scipy.optimize import minimize
+
+    x = np.asarray(logits, dtype=np.float64)
+    y = np.asarray(labels, dtype=np.int64)
+    n, k = x.shape
+    onehot = np.zeros((n, k))
+    onehot[np.arange(n), y] = 1.0
+
+    def f(theta: np.ndarray) -> tuple[float, np.ndarray]:
+        w, b = theta[:k], theta[k:]
+        z = x * w + b
+        z = z - z.max(axis=1, keepdims=True)
+        logp = z - np.log(np.exp(z).sum(axis=1, keepdims=True))
+        g = (np.exp(logp) - onehot) / n  # d NLL / d z
+        return float(-(logp * onehot).sum() / n), np.concatenate([(g * x).sum(axis=0), g.sum(axis=0)])
+
+    res = minimize(f, np.concatenate([np.ones(k), np.zeros(k)]), jac=True, method='L-BFGS-B')
+    w, b = [float(v) for v in res.x[:k]], [float(v) for v in res.x[k:]]
+    p = vector_probs(logits, w, b)
+    nll = -sum(math.log(max(pr[yy], 1e-12)) for pr, yy in zip(p, labels)) / len(labels)
+    return w, b, nll
+
+
+def cal_probs(logits: list[list[float]], cal: dict[str, Any]) -> list[list[float]]:
+    """Calibrated probabilities from a ``calibration.json``: vector scaling, else ``softmax(logit / T)``."""
+    if cal.get('method', 'ts') == 'vector':
+        return vector_probs(logits, cal['vs_w'], cal['vs_b'])
+    return temp_probs(logits, cal['T'])
+
+
 # ------------------------------------------------------------------ conformal
 
 
@@ -86,6 +132,27 @@ def aps_scores(p: list[float]) -> list[float]:
         s_row[c] = cum + p[c]
         cum += p[c]
     return s_row
+
+
+def class_scores(p: list[float], score: str = 'aps', raps_lambda: float = 0.0, raps_kreg: int = 0) -> list[float]:
+    """Conformity score of every class (lower = more plausible).
+
+    - ``aps``: :func:`aps_scores` (the final model).
+    - ``lac``: ``1 - p_c`` (Sadinle et al., JASA 2019).
+    - ``raps``: APS + ``raps_lambda * max(0, rank_c - raps_kreg)`` with rank 1 = the most probable class
+      (non-randomised RAPS, Angelopoulos et al., ICLR 2021).
+    """
+    if score == 'aps':
+        return aps_scores(p)
+    if score == 'lac':
+        return [1.0 - pc for pc in p]
+    if score == 'raps':
+        s_row = aps_scores(p)
+        order = sorted(range(len(p)), key=lambda c: -p[c])
+        for rank, c in enumerate(order, start=1):
+            s_row[c] += raps_lambda * max(0, rank - raps_kreg)
+        return s_row
+    raise ValueError(f'unknown calibrate.score={score!r}')
 
 
 def q_emp(vals: list[float], alpha: float) -> float:
@@ -121,8 +188,11 @@ def thresholds(
     grouping: str,
     groups: list[list[int]] | None = None,
     min_class_n: int = 0,
+    score: str = 'aps',
+    raps_lambda: float = 0.0,
+    raps_kreg: int = 0,
 ) -> list[float]:
-    """Per-class APS thresholds.
+    """Per-class thresholds of the conformity score (APS unless ``score`` says otherwise, see :func:`class_scores`).
 
     - ``marginal``: one threshold from all calibration scores.
     - ``mondrian_grade``: one threshold per true grade.
@@ -131,7 +201,7 @@ def thresholds(
       the pooled scores of its group in ``groups`` (class indices, fixed a priori by severity).
     """
     k = len(cal_probs[0])
-    cal_true = [aps_scores(p)[y] for p, y in zip(cal_probs, cal_labels)]
+    cal_true = [class_scores(p, score, raps_lambda, raps_kreg)[y] for p, y in zip(cal_probs, cal_labels)]
     src = class_sources(cal_labels, k, grouping, min_class_n)
     group_of = {c: g for g in (groups or []) for c in g}
     if 'group' in src and any(c not in group_of for c in range(k)):
@@ -148,17 +218,26 @@ def thresholds(
     return out
 
 
-def prediction_range(p: list[float], th: list[float], tol: float = 0.0) -> tuple[int, int]:
-    """Set {c : score_c <= q_c + tol} plus the top-1 class, turned into the range [min, max].
+def prediction_set(
+    p: list[float], th: list[float], tol: float = 0.0, score: str = 'aps', raps_lambda: float = 0.0, raps_kreg: int = 0
+) -> list[int]:
+    """Classes with ``score_c <= q_c + tol``, plus the top-1 class (sorted class indices).
 
     ``tol`` (``calibrate.score_tol``) makes the boundary exact: the APS score of the last-ranked class is the
     sum of all probabilities, i.e. 1, and a threshold can be 1 as well. Without a tolerance a comparison such as
     ``1.0000000000000002 <= 0.9999999999999999`` is decided by libm rounding, which differs between platforms.
     ``tol = 0`` keeps that strict, platform-dependent comparison.
     """
-    s_row = aps_scores(p)
+    s_row = class_scores(p, score, raps_lambda, raps_kreg)
     top1 = argmax(p)
-    in_set = [c for c in range(len(p)) if s_row[c] <= th[c] + tol or c == top1]
+    return [c for c in range(len(p)) if s_row[c] <= th[c] + tol or c == top1]
+
+
+def prediction_range(
+    p: list[float], th: list[float], tol: float = 0.0, score: str = 'aps', raps_lambda: float = 0.0, raps_kreg: int = 0
+) -> tuple[int, int]:
+    """:func:`prediction_set` turned into the range [min, max] (the output of the final model)."""
+    in_set = prediction_set(p, th, tol, score, raps_lambda, raps_kreg)
     return min(in_set), max(in_set)
 
 
@@ -178,12 +257,31 @@ def calibrate(
     tune_idx, cal_idx, tune_p, cal_p = split_val(val, ccfg.split)
     tune, cal = val.subset(tune_idx), val.subset(cal_idx)
     grid = t_grid(ccfg.t_grid.start, ccfg.t_grid.stop, ccfg.t_grid.step)
-    t, nll = fit_temperature(tune.logits, tune.labels, grid)
+    method = ccfg.get('method', 'ts')
+    extra: dict[str, Any] = {}
+    if method == 'ts':
+        t, nll = fit_temperature(tune.logits, tune.labels, grid)
+    elif method == 'none':
+        t, nll = 1.0, nll_at(tune.logits, tune.labels, 1.0)
+    elif method == 'vector':
+        w, b, nll = fit_vector(tune.logits, tune.labels)
+        t, extra = None, {'vs_w': w, 'vs_b': b}
+    else:
+        raise ValueError(f'unknown calibrate.method={method!r}')
+    score, output = ccfg.get('score', 'aps'), ccfg.get('output', 'range')
+    lam, kreg = float(ccfg.get('raps_lambda', 0.0)), int(ccfg.get('raps_kreg', 0))
     groups = group_indices([list(g) for g in ccfg.groups], list(classes))
-    th = thresholds(temp_probs(cal.logits, t), cal.labels, ccfg.alpha, ccfg.grouping, groups, ccfg.min_class_n)
+    probs_cal = cal_probs(cal.logits, {'method': method, 'T': t, **extra})
+    th = thresholds(probs_cal, cal.labels, ccfg.alpha, ccfg.grouping, groups, ccfg.min_class_n, score, lam, kreg)
     k = len(classes)
     return {
         'T': t,
+        'method': method,
+        **extra,
+        'score': score,
+        'raps_lambda': lam,
+        'raps_kreg': kreg,
+        'output': output,
         'tune_nll': nll,
         't_grid': grid,
         'alpha': ccfg.alpha,

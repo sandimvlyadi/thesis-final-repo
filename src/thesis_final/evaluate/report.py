@@ -9,6 +9,11 @@ def _f(x: Any, nd: int = 4) -> str:
     return '—' if x is None else f'{x:.{nd}f}'
 
 
+def _t1(x: Any) -> str:
+    """Temperature of one seed: one decimal (grid step 0.1), '—' without a temperature (vector scaling)."""
+    return '—' if x is None else f'{x:.1f}'
+
+
 def _pct(x: Any) -> str:
     return '—' if x is None else f'{100 * x:.2f}%'
 
@@ -88,7 +93,7 @@ def render_report(r: dict[str, Any], classes: list[int]) -> str:
         b, a = r['calibration']['before_ts']['per_seed'][s], r['calibration']['after_ts']['per_seed'][s]
         p = r['conformal']['per_seed'][s]
         lines.append(
-            f'| {s} | {r["temperature"]["per_seed"][s]:.1f} | {_f(c["bacc4"])} | {_f(c["qwk"])} | '
+            f'| {s} | {_t1(r["temperature"]["per_seed"][s])} | {_f(c["bacc4"])} | {_f(c["qwk"])} | '
             f'{_f(c["recall_ge2"])} | {_f(b["ece"])} → {_f(a["ece"])} | {_pct(p["marginal_coverage"])} | '
             f'{_pct(p["coverage_ge2"])} | {_f(p["mean_set_size"])} | {_pct(p["singleton_share"])} '
             f'({p["set_size_counts"]["1"]}) |'
