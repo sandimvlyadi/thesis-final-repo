@@ -137,6 +137,7 @@ Progress: `tail -f runs/_launch_logs/rtx.log` (likewise for the others);
 | Appendix, pretraining vs scratch (group A, A2) | as "pretraining vs scratch" above |
 | Appendix, self-supervised pretraining (group A, A3) | not run here: new-slr RQ1 + literature (section 9.1) |
 | Appendix, conformal score / output / calibration (group B) | `appx_{colab,rtx}_{cp_lac,cp_raps,cp_set,cal_none,cal_vector}` (`results.json`), `appx_*_cal_vector/compare/`; summary in section 11.4 |
+| Appendix, ordinal head and class balancing (groups C, D; RTX 3060) | `261218004758_appx_rtx_corn_la/compare/` (final vs `appx_rtx_corn_la`, `appx_rtx_cornreg`), `261218032818_appx_rtx_cweight/compare/` (final vs `appx_rtx_cweight`, `appx_rtx_oversample`), conformal and ECE from each run's `results.json`, reference `261210224606_done_rtx_abl_tau0`; summary in section 12.4 |
 
 Claims to state with care (from the earlier runs, after Holm): BACC and P/N-SEN beat both benchmark models;
 QWK vs the benchmark ResNet does not survive Holm (raw p 0.049, p_holm about 0.2).
@@ -595,3 +596,73 @@ loss, LDAM-DRW): weaker in new-slr and out of the time budget.
   of "no mitigation".
 - Bab IV is unchanged whatever the result; an arm that beats the final model is reported as such in the appendix and
   named in Bab V.
+
+### 12.3 Execution
+
+Code on commit `488021d` (the options of 12.1; 16 new tests, including end-to-end training of each arm on synthetic
+data; the rest of the suite unchanged with the defaults; a 1-epoch GPU smoke run with `data.limit=256` passed for
+all four arms). RTX 3060, 2026-12-18
+00:47-06:06, one queue, about 80 min per arm, all exit 0, each seed synced to the remote.
+
+```bash
+set -a; source .env; set +a
+# runs/_launch_logs/scripts/rtx_appx_cd.sh -> runs/_launch_logs/rtx_appx_cd.log
+common="profile=gpu profile.sync.enabled=true evaluate.n_boot=2000"
+uv run python -m thesis_final run $common run.name=appx_rtx_corn_la    train.head=corn
+uv run python -m thesis_final run $common run.name=appx_rtx_cornreg    train.head=softmax_corn
+uv run python -m thesis_final run $common run.name=appx_rtx_cweight    train.logit_adjust_tau=0 train.class_weight=inv_freq
+uv run python -m thesis_final run $common run.name=appx_rtx_oversample train.logit_adjust_tau=0 train.sampler=balanced
+# compare (12.2), written into the C1 and D1 runs (the final run's compare/ folder stays as it is)
+uv run python -m thesis_final compare --base 261210212642_done_rtx_final --vs 261218004758_appx_rtx_corn_la 261218020803_appx_rtx_cornreg --no-benchmark --out runs/261218004758_appx_rtx_corn_la/compare
+uv run python -m thesis_final compare --base 261210212642_done_rtx_final --vs 261218032818_appx_rtx_cweight 261218044716_appx_rtx_oversample --no-benchmark --out runs/261218032818_appx_rtx_cweight/compare
+```
+
+Run folders: `261218004758_appx_rtx_corn_la`, `261218020803_appx_rtx_cornreg`, `261218032818_appx_rtx_cweight`,
+`261218044716_appx_rtx_oversample`.
+
+### 12.4 Results
+
+Test split, 4,272 joints, 101 patients, seed means of 3 seeds, RTX 3060. Paired patient-level bootstrap vs the
+final model (base - other; Holm over the 7 metrics within each comparison; `p_holm` in brackets).
+
+| Metric | Final | C1 CORN + LA | C2 + CORN aux | D1 class weight | D2 oversampling |
+|---|---:|---:|---:|---:|---:|
+| QWK | 0.535 | 0.470 (0.004, final better) | 0.510 (0.50) | 0.497 (0.028, final better) | 0.505 (0.30) |
+| MAE | 0.382 | 0.405 (0.10) | 0.397 (0.11) | 0.406 (0.004, final better) | 0.399 (0.19) |
+| BACC | 0.459 | 0.403 (0.015, final better) | 0.451 (1.00) | 0.412 (0.036, final better) | 0.405 (0.004, final better) |
+| ACC | 0.698 | 0.681 (0.10) | 0.689 (0.07) | 0.670 (0.004, final better) | 0.678 (0.004, final better) |
+| W1-ACC | 0.938 | 0.932 (0.23) | 0.937 (1.00) | 0.941 (0.17) | 0.939 (0.94) |
+| P/N-SEN | 0.594 | 0.532 (0.07) | 0.593 (1.00) | 0.623 (0.08) | 0.570 (0.77) |
+| P/N-ACC | 0.759 | 0.733 (0.006, final better) | 0.752 (0.18) | 0.731 (0.004, final better) | 0.737 (0.004, final better) |
+
+Descriptive (from each run's `results.json`; alpha 0.10; the plain-CE ablation `261210224606_done_rtx_abl_tau0` as
+the "no mitigation" reference for D):
+
+| Arm | Recall grade >= 2 | Predicted grade 0 | ECE before / after TS | T | Coverage | Grade 0 | Grade 1 | Grades >= 2 | Mean set size | Singleton share |
+|---|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| Final (softmax + LA) | 0.375 | 0.708 | 0.088 / 0.023 | 1.53 | 0.960 | 0.966 | 0.943 | 0.949 | 3.18 | 0.137 |
+| C1 CORN + LA | 0.305 | 0.716 | 0.035 / 0.032 | 1.20 | 0.934 | 0.922 | 0.993 | 0.924 | 3.41 | 0.017 |
+| C2 softmax + LA + CORN aux | 0.348 | 0.702 | 0.108 / 0.021 | 1.63 | 0.955 | 0.951 | 0.972 | 0.960 | 3.84 | 0.059 |
+| D1 class weight | 0.317 | 0.665 | 0.092 / 0.042 | 1.63 | 0.934 | 0.921 | 0.988 | 0.941 | 3.73 | 0.037 |
+| D2 oversampling | 0.302 | 0.699 | 0.091 / 0.041 | 1.80 | 0.926 | 0.916 | 0.965 | 0.934 | 3.70 | 0.083 |
+| Reference: plain CE (tau 0) | 0.251 | 0.859 | 0.105 / 0.023 | 1.67 | 0.980 | 0.993 | 0.947 | 0.943 | 3.29 | 0.152 |
+
+True share of grade 0 in the test split: 0.730.
+
+- **No arm is better than the final model on any metric after Holm.** Every significant difference favours the
+  final model. The numerical leads of an arm are small and not significant: D1 on P/N-SEN (+0.029, raw p 0.042,
+  p_holm 0.084) and D1/D2 on W1-ACC (+0.003 / +0.000).
+- **C1 CORN + LA:** worse QWK (-0.065), BACC and P/N-ACC. Its raw probabilities are better calibrated (ECE 0.035
+  before TS, T 1.20) but flat: the range is a single grade for only 1.7% of the joints (final 13.7%), with mean
+  size 3.41 grades. It rarely predicts grade 3 (0.4% of the joints vs 1.7% for the final model).
+- **C2 auxiliary CORN:** no significant difference on any metric (QWK -0.025, p_holm 0.50); larger conformal ranges
+  (3.84 vs 3.18 grades). The ordinal regulariser adds no measurable benefit to softmax + LA.
+- **D1 class weights / D2 oversampling:** both correct the bias of plain CE (predicted grade 0: 0.86 for plain CE,
+  0.67 / 0.70 with D1 / D2, true 0.73), and both are worse than logit adjustment: D1 on QWK, MAE, BACC, ACC and
+  P/N-ACC, D2 on BACC, ACC and P/N-ACC. Both lower the recall of grades >= 2 (0.317 / 0.302 vs 0.375), have higher
+  ECE after TS (0.042 / 0.041 vs 0.023), and give larger conformal ranges (3.73 / 3.70 grades).
+- Conformal coverage stays at or above the 0.90 target in every DGCP group for all arms (lowest: D2 grade 0, 0.916).
+
+Appendix wording: the ordinal heads and the classic rebalancing methods are no better than softmax + logit
+adjustment on this data; the comparisons support the final recipe and do not reselect it. When citing the
+exploratory study (new-slr, RQ2), state the differences of setup listed in 12.1.
