@@ -133,6 +133,9 @@ Progress: `tail -f runs/_launch_logs/rtx.log` (likewise for the others);
 | Appendix, pretraining vs scratch | compare: final vs `abl_scratch_e200`; `abl_scratch_e200` vs benchmark |
 | Appendix, conformal variants and alpha | `done_colab_conf_*` |
 | Appendix, reproducibility across hardware | all `done_rtx_*` vs `done_colab_*`, including `done_rtx_conf_*` vs `done_colab_conf_*` |
+| Appendix, backbone (group A, A1a/A1b; RTX 3060) | `261210212642_done_rtx_final/compare/` (final vs `appx_rtx_convnext`, `appx_rtx_vit`), `.../cost/`, conformal from each run's `results.json`; summary in section 9.4 |
+| Appendix, pretraining vs scratch (group A, A2) | as "pretraining vs scratch" above |
+| Appendix, self-supervised pretraining (group A, A3) | not run here: new-slr RQ1 + literature (section 9.1) |
 
 Claims to state with care (from the earlier runs, after Holm): BACC and P/N-SEN beat both benchmark models;
 QWK vs the benchmark ResNet does not survive Holm (raw p 0.049, p_holm about 0.2).
@@ -278,3 +281,131 @@ tail -f runs/_launch_logs/rtx.log            # likewise colab_vm1.log, colab_vm2
 uv run python scripts/colab_ctl.py status     # Colab sessions and jobs
 rclone --config "$RCLONE_CONF" lsf --dirs-only "$THESIS_FINAL_REMOTE/runs" | grep _done_   # what is on the remote
 ```
+
+## 9. Appendix comparisons, group A: backbone and initialisation (pre-registered 2026-12-17)
+
+Written and committed **before** any of these runs started. These runs answer "why this choice and not another"
+for the appendix only. **They never reselect the model:** Bab IV keeps reporting the locked final model of
+section 1, whatever these runs show. A result that favours an alternative is reported as it is in the appendix and
+named in Bab V (limitations / future work).
+
+### 9.1 Runs
+
+Identical recipe to the final model (section 1); only `backbone=` changes. No per-backbone hyperparameter tuning
+(stated as a limitation in the appendix). ViT-S keeps its catalogue schedule (layer-wise lr decay 0.75, linear
+warm-up 0.1 of the epochs, `configs/backbone/vit_small.yaml`), standard practice for ViT fine-tuning. Same seeds
+(42, 1337, 2026), `evaluate.n_boot=2000`. Names use the prefix `appx_`, not `done_`, so that the deployed
+validation app (which copies every `_done_` run) does not pick them up.
+
+| ID | Question | Override | Colab (L4), main | RTX 3060, replication |
+|---|---|---|---|---|
+| A1a | ResNet-34 vs ConvNeXt-T | `backbone=convnext_tiny` | `appx_colab_convnext` | `appx_rtx_convnext` |
+| A1b | ResNet-34 vs ViT-S/16 | `backbone=vit_small` | `appx_colab_vit` | `appx_rtx_vit` |
+
+No new runs for the rest of group A:
+
+- A2, ImageNet pretraining vs scratch: the existing `done_*_abl_scratch_e200` (section 2, R3). Scratch with 50
+  epochs is not rerun: 200 epochs is the stronger opponent.
+- A3, self-supervised pretraining (MAE, DINO, ChronoCon): not run in this repo. The appendix cites the exploratory
+  study (new-slr, RQ1) and the literature, and says that those numbers cannot be reproduced from this repo.
+
+### 9.2 Analysis (fixed before the runs)
+
+- `compare`, per hardware: final vs A1a and final vs A1b (Colab: base `261210215346_done_colab_final`; RTX: base
+  `261210212642_done_rtx_final`). Paired patient-level bootstrap of the seed means, 2,000 resamples, seed 0; Holm
+  per comparison over the 7 benchmark metrics (QWK, MAE, BACC, ACC, W1-ACC, P/N-SEN, P/N-ACC); `p_holm_all` is
+  also reported. The Colab pair is the reported one; the RTX pair is the cross-hardware replication.
+- Conformal results (marginal coverage, mean set size, coverage per DGCP group) per backbone: descriptive, from
+  each run's `results.json` (stages 5-6 run automatically).
+- Compute cost per backbone (`cost` command): parameters, GMACs per joint (1 x 224 x 224), fp32 inference time per
+  joint on one GPU (batch 1 latency and batch 32 throughput, RTX 3060, all backbones measured in the same session),
+  and training time per seed from each run's `train.json` (per hardware).
+
+### 9.3 Execution
+
+All runs on commit `44e1fe7` (branch `appendix-a-backbones`: this section + the `cost` command; the training code
+is the same as `6a67e37`). Before the launch, both backbones passed `check --stage 3 profile=gpu backbone=<b>` and
+a one-epoch end-to-end smoke run on 256 joints (scratchpad, not kept).
+
+| Queue | Order | Status |
+|---|---|---|
+| RTX 3060 (`rtx_appx.sh`) | A1a, A1b | DONE 2026-12-17 01:55 to 06:02 (`261217015521_appx_rtx_convnext`, `261217041956_appx_rtx_vit`); the reported pair |
+| Colab L4, session `appx` (`colab_appx.sh`) | A1a, A1b | NOT RUN, on hold. Try 1 (01:55) and try 2 (02:01; L4 refused twice with HTTP 503, granted at 02:19): the VM vanished 30-90 s after the first job started, before any log reached the remote; no compute units used |
+| Colab diagnostic, session `diag` (`diag_appx.sh`) | idle VM, then a ConvNeXt smoke run | 02:23-02:30: the VM vanished **while idle** (a `sleep` loop, 1.8 of 54 GB RAM used), 70 s after setup; `colab sessions` then reports no session on the server. So the cause is on the Colab side, not the backbones. The 503 message suggests opening colab.research.google.com in a browser to accept the Terms of Service; the CLI (google-colab-cli 0.8.1) is unchanged since 2026-12-05 |
+
+**Decision (user, 2026-12-17 ~03:20):** group A is reported with the RTX pair (`appx_rtx_*` vs
+`261210212642_done_rtx_final`, same hardware; the appendix states the hardware, since Bab IV's main run is the L4
+one). Colab try 3 (03:08, after the user had opened Colab in a browser: nothing to accept, notebooks work) failed in
+the same way. A raw-CLI VM with no setup survived 10 min (`probe_cli.log`), so the trigger lies in the `colab_ctl.py`
+setup path; it is debugged as a separate task. No Colab job has run since 2026-12-11.
+
+Scripts and logs (gitignored): `runs/_launch_logs/scripts/{rtx_appx,colab_appx}.sh`,
+`runs/_launch_logs/{rtx_appx,colab_appx,colab_appx_try1,colab_appx_try2,diag_appx,probe_cli}.log`. Each queue sends a Telegram/ntfy message when it ends.
+
+```bash
+set -a; source .env; set +a
+# RTX
+uv run python -m thesis_final run profile=gpu profile.sync.enabled=true run.name=appx_rtx_convnext evaluate.n_boot=2000 backbone=convnext_tiny
+uv run python -m thesis_final run profile=gpu profile.sync.enabled=true run.name=appx_rtx_vit evaluate.n_boot=2000 backbone=vit_small
+# Colab (same retry loop as section 8, step 2)
+C="uv run python scripts/colab_ctl.py"
+$C up -s appx --gpu L4
+$C run -s appx --job appx_colab_convnext -- run profile=colab run.name=appx_colab_convnext evaluate.n_boot=2000 backbone=convnext_tiny
+$C run -s appx --job appx_colab_vit      -- run profile=colab run.name=appx_colab_vit evaluate.n_boot=2000 backbone=vit_small
+$C stop -s appx
+```
+
+Post-run, on the same commit (2026-12-17 ~09:00). `compare` writes into the base run's `compare/` folder: the
+earlier `compare.md`/`compare.json` (11 Dec, final vs the benchmark only) were overwritten locally; the benchmark
+rows are unchanged, and the 11 Dec files are kept on the remote as `compare/compare_20261211.{md,json}`. Both
+folders were synced to the remote on 2026-12-17 22:51.
+
+```bash
+uv run python -m thesis_final compare --base 261210212642_done_rtx_final --vs 261217015521_appx_rtx_convnext 261217041956_appx_rtx_vit
+uv run python -m thesis_final cost    --base 261210212642_done_rtx_final --vs 261217015521_appx_rtx_convnext 261217041956_appx_rtx_vit
+```
+
+### 9.4 Results (RTX 3060 pair; the reported one)
+
+Test split: 4,272 joints, 101 patients; seed means of 3 seeds. Difference = final - other; for MAE a negative
+difference favours the final model. Holm within each comparison (7 metrics). Source:
+`runs/261210212642_done_rtx_final/{compare,cost}/`.
+
+| Metric | ResNet-34 (final) | ConvNeXt-T | p_holm | ViT-S/16 | p_holm |
+|---|---:|---:|---:|---:|---:|
+| QWK | 0.535 | 0.542 | 0.650 | 0.501 | 0.111 |
+| MAE | 0.382 | **0.361** | 0.040 | 0.419 | 0.004 (final better) |
+| BACC | 0.459 | 0.438 | 0.384 | 0.425 | 0.172 |
+| ACC | 0.698 | **0.715** | 0.018 | 0.672 | 0.004 (final better) |
+| W1-ACC | 0.938 | 0.943 | 0.384 | 0.931 | 0.028 (final better) |
+| P/N-SEN | **0.594** | 0.547 | 0.004 (final better) | 0.595 | 0.884 |
+| P/N-ACC | 0.759 | 0.774 | 0.064 | 0.738 | 0.005 (final better) |
+
+- **ConvNeXt-T:** QWK not different (p_holm 0.65). Better MAE (-0.022) and ACC (+0.017); worse P/N-SEN (-0.047,
+  p_holm 0.004), the clinically weighted metric of the benchmark. No metric favours either backbone across the
+  board, so the choice of ResNet-34 rests on P/N-SEN and cost (below). This differs from new-slr (ConvNeXt-T QWK
+  +0.068, p_Holm 0.001); there the anchor was different (base aug, AMP, InvSqrtSampler), so the gap does not carry
+  over to the final recipe.
+- **ViT-S/16:** worse than ResNet-34 on MAE, ACC, W1-ACC and P/N-ACC (p_holm <= 0.028); no metric better.
+
+Conformal (Mondrian APS range, DGCP groups {0}, {1}, {2,3,5}, alpha 0.1; descriptive, seed means):
+
+| Backbone | Marginal coverage | Coverage grade 0 | grade 1 | grades >= 2 | Mean set size | Singleton share |
+|---|---:|---:|---:|---:|---:|---:|
+| ResNet-34 (final) | 0.960 | 0.966 | 0.943 | 0.949 | 3.18 | 0.137 |
+| ConvNeXt-T | 0.960 | 0.956 | 0.967 | 0.973 | 4.23 | 0.061 |
+| ViT-S/16 | 0.954 | 0.949 | 0.963 | 0.967 | 4.03 | 0.077 |
+
+All three meet the 0.90 target in every group. ResNet-34 gives the smallest sets (3.18 of 5 grades) and about twice the
+singleton share, i.e. the most informative ranges at the same coverage.
+
+Compute cost (fp32, RTX 3060, same session; training time per seed on the RTX 3060 with AMP):
+
+| Backbone | Params (M) | GMACs/joint | Latency batch 1 (ms) | Batch 32 (ms/joint) | Train min/seed |
+|---|---:|---:|---:|---:|---:|
+| ResNet-34 (final) | 21.28 | 3.59 | 2.51 | 1.06 | 25.7 |
+| ConvNeXt-T | 27.82 (1.31x) | 4.45 (1.24x) | 3.89 (1.55x) | 2.68 (2.53x) | 47.2 (1.84x) |
+| ViT-S/16 | 21.47 (1.01x) | 4.20 (1.17x) | 3.61 (1.44x) | 2.33 (2.20x) | 33.4 (1.30x) |
+
+Appendix wording: the comparison supports keeping ResNet-34, not a reselection; it is one hardware (RTX 3060),
+no per-backbone tuning, and the Colab pair was not run (section 9.3).
