@@ -144,7 +144,7 @@ QWK vs the benchmark ResNet does not survive Holm (raw p 0.049, p_holm about 0.2
 
 | Problem | What to do |
 |---|---|
-| A Colab queue fails | Check its log; release the VM with `uv run python scripts/colab_ctl.py stop -s <session>`; rerun only the missing runs with `run.resume=<folder>` |
+| A Colab queue fails | First read section 10 (Colab is on hold since 2026-12-17). Check its log; release the VM with `uv run python scripts/colab_ctl.py stop -s <session>`; rerun only the missing runs with `run.resume=<folder>` |
 | A Colab run did not sync | `rclone --config "$RCLONE_CONF" lsf gdrive:thesis-final-arch/runs/` |
 | The RTX queue stops | Continue with `run.resume=<folder>` (finished seeds are skipped) |
 | Disk full (`/data` had 11 GB free; about 9 GB on 2026-12-11) | Delete `model_best.pt` of the old runs that are no longer needed. A new git worktree run with `uv run` creates its own `.venv` (about 6 GB with torch): run the tests there with the main venv instead, `PYTHONPATH=src ../thesis-final-repo/.venv/bin/python -m pytest` |
@@ -337,7 +337,7 @@ a one-epoch end-to-end smoke run on 256 joints (scratchpad, not kept).
 `261210212642_done_rtx_final`, same hardware; the appendix states the hardware, since Bab IV's main run is the L4
 one). Colab try 3 (03:08, after the user had opened Colab in a browser: nothing to accept, notebooks work) failed in
 the same way. A raw-CLI VM with no setup survived 10 min (`probe_cli.log`), so the trigger lies in the `colab_ctl.py`
-setup path; it is debugged as a separate task. No Colab job has run since 2026-12-11.
+setup path; it is debugged as a separate task (result: section 10). No Colab job has run since 2026-12-11.
 
 Scripts and logs (gitignored): `runs/_launch_logs/scripts/{rtx_appx,colab_appx}.sh`,
 `runs/_launch_logs/{rtx_appx,colab_appx,colab_appx_try1,colab_appx_try2,diag_appx,probe_cli}.log`. Each queue sends a Telegram/ntfy message when it ends.
@@ -409,3 +409,32 @@ Compute cost (fp32, RTX 3060, same session; training time per seed on the RTX 30
 
 Appendix wording: the comparison supports keeping ResNet-34, not a reselection; it is one hardware (RTX 3060),
 no per-backbone tuning, and the Colab pair was not run (section 9.3).
+
+## 10. Colab on hold: the VM is terminated after a Drive write (diagnosis 2026-12-17)
+
+**Decision (user, 2026-12-17 ~23:55):** Colab stays on hold; the next appendix groups run on the RTX 3060 only. No
+code change in `colab_ctl.py`. Colab compute units left: 231.85.
+
+**Cause.** Since 2026-12-17 a Colab VM disappears (no longer listed by `colab sessions`, no session on the server)
+within about 30 s after **rclone writes a file to Google Drive from the VM**. Reading Drive from the VM is fine. On
+2026-12-11 the same writes worked, so the change is on the Colab side. `colab_ctl.py` writes to Drive at the end of
+every job (the runner copies `job.log` and `job.rc`, section 3), so the VM vanished right after the `up` setup job,
+before any training (section 9.3).
+
+| Probe (all on L4, hard time limit, VM stopped on exit) | Result |
+|---|---|
+| `bisect_setup.sh`: every `up` step run by hand, no Drive write | survived all steps, 04:20-04:37 |
+| `bisect_ctl.sh`: `colab_ctl up` only, no job | VM gone 30 s after the setup job ended (its runner wrote to Drive) |
+| `probe_cli.sh`: raw CLI VM, no setup | survived 10 min |
+| `probe_write.sh` (22:54-23:12): install rclone, then Drive read (`lsf`), then one 32-byte Drive write (`copyto`) | alive 2.5 min after install and 2.5 min after the read; **gone within 30 s after the write** (the file did arrive) |
+| `probe_drivemount.sh`, 2 tries (23:33, 23:50): `colab drivemount` (official Drive mount) | `drive.mount` fails after ~7 s (`ValueError: mount failed`); the browser consent prompt appears only after the failure, on every new VM, so a headless VM cannot mount Drive. VM stopped by hand |
+
+Alternatives not taken: another rclone remote for the VM (Cloudflare R2: rejected by the user, free tier with
+limits); `colab drivemount` (needs a human click per VM, and a write through it is untested); no VM writes and
+`colab download` after each seed (code change, and results of a seed in progress are lost if the VM dies).
+
+Scripts and logs (gitignored): `runs/_launch_logs/scripts/{bisect_setup,bisect_ctl,probe_cli,probe_write,probe_drivemount}.sh`,
+`runs/_launch_logs/{bisect_setup,bisect_ctl,probe_cli,probe_upload,probe_write,probe_drivemount,probe_drivemount2}.log`.
+`probe_upload.log` (2026-12-17 morning) is inconclusive: rclone was not installed, so no write took place.
+
+To use Colab again, first run `probe_write.sh` (about 0.2 units): resume only if the VM survives the Drive write.
