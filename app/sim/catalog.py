@@ -74,8 +74,21 @@ def _source_run(run: Path, runs_root: Path) -> Path | None:
     return candidate if candidate.is_dir() else None
 
 
+def _final_recipe(run: Path, cal: dict) -> bool:
+    """True unless the run uses an appendix variant (RUNBOOK sections 11-12) that this simulator does not
+    reimplement: another calibration, conformal score or output form, or another training head."""
+    if (cal.get('method', 'ts'), cal.get('score', 'aps'), cal.get('output', 'range')) != ('ts', 'aps', 'range'):
+        return False
+    from omegaconf import OmegaConf
+
+    head = OmegaConf.select(OmegaConf.load(run / 'config.yaml'), 'train.head', default='softmax')
+    return head == 'softmax'
+
+
 def discover_runs(runs_root: Path) -> list[RunInfo]:
-    """Run folders under ``runs_root`` with ``config.yaml`` and at least one calibrated seed, sorted by name."""
+    """Run folders under ``runs_root`` with ``config.yaml`` and at least one calibrated seed, sorted by name.
+
+    Runs of the appendix variants are left out (:func:`_final_recipe`)."""
     out = []
     if not runs_root.is_dir():
         return out
@@ -91,6 +104,8 @@ def discover_runs(runs_root: Path) -> list[RunInfo]:
             if src is not None and _has_all_weights(src, seeds):
                 weights = src
         cal = json.loads((run / f's{seeds[0]}' / 'calibration.json').read_text())
+        if not _final_recipe(run, cal):
+            continue
         out.append(RunInfo(run.name, run, seeds, weights, str(cal.get('grouping', '?')), float(cal.get('alpha', 0))))
     return out
 

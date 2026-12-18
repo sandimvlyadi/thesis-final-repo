@@ -148,8 +148,12 @@ def make_train_loader(
     seed_aug: bool = True,
     drop_last: bool = False,
     pin_memory: bool = False,
+    sample_weights=None,
 ) -> DataLoader:
     """Training loader. **Build it once per run and reuse it every epoch.**
+
+    ``sample_weights`` (appendix arm D2, RUNBOOK section 12): sampling with replacement, ``len(ds)`` draws per
+    epoch, from the same once-seeded generator. ``None`` (the final model) = a shuffled pass over the data.
 
     The shuffling generator is seeded once with ``seed`` and keeps advancing, so the permutation of epoch ``e``
     is the ``e``-th draw from that generator. Rebuilding the loader every epoch (e.g. with ``seed + epoch``)
@@ -157,6 +161,21 @@ def make_train_loader(
     """
     worker_init = partial(seed_augmentation_worker, seed) if (seed_aug and workers > 0) else None
     gen = torch.Generator().manual_seed(seed)
+    if sample_weights is not None:
+        from torch.utils.data import WeightedRandomSampler
+
+        sampler = WeightedRandomSampler(
+            torch.as_tensor(sample_weights, dtype=torch.double), len(ds), replacement=True, generator=gen
+        )
+        return DataLoader(
+            ds,
+            batch_size=batch_size,
+            sampler=sampler,
+            num_workers=workers,
+            pin_memory=pin_memory,
+            drop_last=drop_last,
+            worker_init_fn=worker_init,
+        )
     return DataLoader(
         ds,
         batch_size=batch_size,

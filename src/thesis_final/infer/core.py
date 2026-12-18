@@ -22,27 +22,31 @@ from ..logits import LogitsError, save_logits, sha256_file
 SPLITS = ('val', 'test')
 
 
-def load_checkpoint(path: Path, backbone: DictConfig, num_classes: int):
+def load_checkpoint(path: Path, backbone: DictConfig, num_classes: int, head: str = 'softmax'):
     """Model from the backbone catalogue (no ImageNet download) + ``state['model']`` (strict)."""
     import torch
 
     from ..models.registry import build_model
+    from ..train.core import n_outputs
 
     state = torch.load(path, map_location='cpu', weights_only=True)
-    model = build_model(backbone, num_classes=num_classes, pretrained=False)
+    model = build_model(backbone, num_classes=n_outputs(head, num_classes), pretrained=False)
     model.load_state_dict(state.get('model', state), strict=True)
     meta = {'epoch': state.get('epoch'), 'val': state.get('val')} if isinstance(state, dict) else {}
     return model.eval(), meta
 
 
-def predict_logits(model, loader, device: str) -> dict[str, Any]:
+def predict_logits(model, loader, device: str, head: str = 'softmax', num_classes: int = 5) -> dict[str, Any]:
+    """Class logits per joint (``train.core.class_logits``: the raw outputs for the softmax head)."""
     import torch
+
+    from ..train.core import class_logits
 
     model = model.to(device).eval()
     logits, labels, gt, case, patient, joint = [], [], [], [], [], []
     with torch.no_grad():
         for batch in loader:
-            out = model(batch['img'].to(device, non_blocking=True))
+            out = class_logits(model(batch['img'].to(device, non_blocking=True)), head, num_classes)
             logits.append(out.float().cpu().numpy())
             labels.append(batch['label'].numpy())
             gt.append(batch['score'].numpy())
@@ -80,7 +84,8 @@ def infer_seed(cfg: DictConfig, ckpt: Path, out_dir: Path, datasets: dict[str, A
             log(f'{out_dir.name}: logits for this checkpoint already exist, skipped')
             return info
 
-    model, meta = load_checkpoint(ckpt, cfg.backbone, len(classes))
+    head = cfg.train.head
+    model, meta = load_checkpoint(ckpt, cfg.backbone, len(classes), head)
     info: dict[str, Any] = {
         'checkpoint': str(ckpt),
         'checkpoint_sha256': ckpt_sha,
@@ -94,7 +99,7 @@ def infer_seed(cfg: DictConfig, ckpt: Path, out_dir: Path, datasets: dict[str, A
         loader = make_eval_loader(
             datasets[split], cfg.infer.batch_size, cfg.profile.workers, pin_memory=cfg.profile.device == 'cuda'
         )
-        r = predict_logits(model, loader, cfg.profile.device)
+        r = predict_logits(model, loader, cfg.profile.device, head, len(classes))
         path = out_dir / f'{split}_logits.npz'
         save_logits(
             path, r['logits'], r['labels'], r['gt'], classes[r['logits'].argmax(1)], r['case'], r['patient'], r['joint']

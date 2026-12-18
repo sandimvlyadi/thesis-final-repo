@@ -82,6 +82,99 @@ def logit_adjustment(counts: np.ndarray, tau: float = 1.0):
     return torch.from_numpy((tau * np.log(prior)).astype(np.float32))
 
 
+# ------------------------------------------------------------------ appendix heads and balancing (RUNBOOK section 12)
+# The defaults (head softmax, no class weights, shuffled sampler) are the final model and take none of these paths.
+
+
+def n_outputs(head: str, num_classes: int) -> int:
+    """Model outputs per head: softmax K, CORN K-1, softmax + auxiliary CORN 2K-1."""
+    return {'softmax': num_classes, 'corn': num_classes - 1, 'softmax_corn': 2 * num_classes - 1}[head]
+
+
+def class_logits(out, head: str, num_classes: int):
+    """Model output -> K class logits (what stage 4 stores and what the argmax decodes).
+
+    ``corn``: P(Y > k) = cumulative product of the conditional sigmoids, p_c = P(Y > c-1) - P(Y > c), clipped at
+    1e-7 and renormalised; the class logits are ``log p_c`` (softmax of them gives p back).
+    """
+    import torch
+
+    if head == 'softmax':
+        return out
+    if head == 'softmax_corn':
+        return out[:, :num_classes]
+    if head == 'corn':
+        gt = torch.cumprod(torch.sigmoid(out.float()), dim=1)
+        ones, zeros = torch.ones_like(gt[:, :1]), torch.zeros_like(gt[:, :1])
+        ext = torch.cat([ones, gt, zeros], dim=1)
+        p = (ext[:, :-1] - ext[:, 1:]).clamp_min(1e-7)
+        return torch.log(p / p.sum(dim=1, keepdim=True))
+    raise ValueError(f'unknown train.head={head!r}')
+
+
+def corn_logit_adjustment(counts: np.ndarray, tau: float = 1.0):
+    """Conditional prior log-odds per CORN task k: ``tau * log(P(Y > k | Y >= k) / P(Y = k | Y >= k))``."""
+    import torch
+
+    counts = np.asarray(counts, dtype=np.float64)
+    out = np.zeros(len(counts) - 1, dtype=np.float32)
+    for k in range(len(counts) - 1):
+        gt, eq = counts[k + 1 :].sum(), counts[k]
+        p = np.clip(gt / max(gt + eq, 1.0), 1e-6, 1.0 - 1e-6)
+        out[k] = float(tau * np.log(p / (1.0 - p)))
+    return torch.from_numpy(out)
+
+
+def corn_loss(logits, labels, offset=None, weights=None):
+    """CORN loss (Shi et al., 2023): mean over the tasks k of the BCE of ``P(Y > k | Y >= k)`` on joints with
+    ``Y >= k``; per task weighted like :func:`loss_fn`. ``offset`` = conditional logit adjustment."""
+    import torch.nn.functional as F
+
+    if offset is not None:
+        logits = logits + offset[None, :]
+    total, n_active = logits.new_tensor(0.0), 0
+    for k in range(logits.shape[1]):
+        mask = labels >= k
+        if not mask.any():
+            continue
+        bce = F.binary_cross_entropy_with_logits(logits[mask, k].float(), (labels[mask] > k).float(), reduction='none')
+        w = weights[mask] if weights is not None else None
+        total = total + (bce.mean() if w is None else (bce * w).sum() / w.sum().clamp_min(1e-8))
+        n_active += 1
+    return total / max(n_active, 1)
+
+
+def class_weight_vector(counts: np.ndarray, mode: str):
+    """``inv_freq``: n / (K n_c), normalised to mean 1 (classes without joints get 0)."""
+    import torch
+
+    if mode != 'inv_freq':
+        raise ValueError(f'unknown train.class_weight={mode!r}')
+    c = np.asarray(counts, dtype=np.float64)
+    w = np.where(c > 0, c.sum() / (len(c) * np.maximum(c, 1.0)), 0.0)
+    return torch.from_numpy((w / w[c > 0].mean()).astype(np.float32))
+
+
+def balanced_sample_weights(labels: np.ndarray, num_classes: int) -> np.ndarray:
+    """Sampler weight of every training joint: 1 / n_c of its class."""
+    labels = np.asarray(labels, dtype=np.int64)
+    counts = np.bincount(labels, minlength=num_classes).astype(np.float64)
+    return 1.0 / counts[labels]
+
+
+def head_loss(out, labels, w, head: str, num_classes: int, offset=None, corn_offset=None, corn_weight: float = 0.5):
+    """Loss of the appendix heads; ``softmax`` is :func:`loss_fn` itself."""
+    if head == 'softmax':
+        return loss_fn(out, labels, offset, w)
+    if head == 'corn':
+        return corn_loss(out, labels, corn_offset, w)
+    if head == 'softmax_corn':
+        return loss_fn(out[:, :num_classes], labels, offset, w) + corn_weight * corn_loss(
+            out[:, num_classes:], labels, corn_offset, w
+        )
+    raise ValueError(f'unknown train.head={head!r}')
+
+
 def loss_fn(logits, labels, offset=None, weights=None):
     """Cross-entropy on ``logit + offset``.
 
@@ -189,8 +282,10 @@ def val_metrics(gt_scores: np.ndarray, pred_scores: np.ndarray, classes: tuple[i
     }
 
 
-def predict_val(model, loader, device: str, classes: tuple[int, ...]) -> tuple[np.ndarray, np.ndarray]:
-    """``(gt, pred)`` on the SvdH scale. fp32, without autocast."""
+def predict_val(
+    model, loader, device: str, classes: tuple[int, ...], head: str = 'softmax'
+) -> tuple[np.ndarray, np.ndarray]:
+    """``(gt, pred)`` on the SvdH scale (argmax of the class logits). fp32, without autocast."""
     import torch
 
     classes_arr = np.asarray(classes, dtype=np.int64)
@@ -198,7 +293,7 @@ def predict_val(model, loader, device: str, classes: tuple[int, ...]) -> tuple[n
     gt, pred = [], []
     with torch.no_grad():
         for batch in loader:
-            out = model(batch['img'].to(device, non_blocking=True))
+            out = class_logits(model(batch['img'].to(device, non_blocking=True)), head, len(classes))
             pred.append(classes_arr[out.argmax(dim=1).cpu().numpy()])
             gt.append(batch['score'].numpy())
     return np.concatenate(gt), np.concatenate(pred)
@@ -248,15 +343,25 @@ def train_seed(
     seed_everything(seed)
     train_ds.transform = build_augment(cfg.augment, seed if t.seed_aug else None)
     pin = device == 'cuda'
-    train_loader = make_train_loader(train_ds, t.batch_size, seed, t.workers, t.seed_aug, t.drop_last, pin)
+    head = t.head
+    sampler_w = balanced_sample_weights(train_ds.labels, num_classes) if t.sampler == 'balanced' else None
+    train_loader = make_train_loader(
+        train_ds, t.batch_size, seed, t.workers, t.seed_aug, t.drop_last, pin, sample_weights=sampler_w
+    )
     val_loader = make_eval_loader(val_ds, t.batch_size, cfg.profile.workers, pin)
     steps_per_epoch = max(1, len(train_loader))
     epochs = resolve_epochs(t.epochs, t.min_steps, steps_per_epoch)
     counts = class_counts(train_ds.labels, num_classes)
     weighted = bool((train_ds.weights != 1.0).any())
 
-    model = build_model(cfg.backbone, num_classes=num_classes).to(device)
+    model = build_model(cfg.backbone, num_classes=n_outputs(head, num_classes)).to(device)
     offset = logit_adjustment(counts, t.logit_adjust_tau).to(device) if t.logit_adjust_tau > 0 else None
+    corn_offset = (
+        corn_logit_adjustment(counts, t.logit_adjust_tau).to(device)
+        if head != 'softmax' and t.logit_adjust_tau > 0
+        else None
+    )
+    cls_w = class_weight_vector(counts, t.class_weight).to(device) if t.class_weight != 'none' else None
     optimizer = build_optimizer(model, t)
     scheduler = build_scheduler(optimizer, epochs, t)
     scaler = torch.amp.GradScaler(torch.device(device).type, enabled=amp)
@@ -297,8 +402,13 @@ def train_seed(
             img = batch['img'].to(device, non_blocking=True)
             labels = batch['label'].to(device, non_blocking=True)
             w = batch['weight'].to(device, non_blocking=True)  # always weighted (all 1.0 when off)
+            if cls_w is not None:
+                w = w * cls_w[labels]
             with torch.autocast(device_type=torch.device(device).type, enabled=amp):
-                loss = loss_fn(model(img), labels, offset, w)
+                if head == 'softmax':
+                    loss = loss_fn(model(img), labels, offset, w)
+                else:
+                    loss = head_loss(model(img), labels, w, head, num_classes, offset, corn_offset, t.corn_weight)
             scaler.scale(loss).backward()
             scaler.step(optimizer)
             scaler.update()
@@ -307,7 +417,7 @@ def train_seed(
             n_seen += bs
         scheduler.step()
 
-        gt, pred = predict_val(model, val_loader, device, classes)
+        gt, pred = predict_val(model, val_loader, device, classes, head)
         vm = val_metrics(gt, pred, classes)
         dt = time.time() - t0
         history.append(
