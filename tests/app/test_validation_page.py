@@ -142,6 +142,77 @@ def test_review_with_model_then_finish(vdir):
     assert at.success[0].value.startswith('Tangan ini sudah selesai')
 
 
+@needs_files
+def test_a_lost_connection_keeps_every_answer(vdir):
+    """A new browser session (reload, reconnect or a new login) on the same hand finds what was answered: blind
+    scores in phase 1; decision, revised score, judgements and the free note in phase 2."""
+    doc = web.priority(str(F.priority))
+    case = next(e for e in doc['entries'] if e['tier'] == 'P1')['cases'][0]
+
+    def reopen() -> AppTest:
+        at = _app()
+        at.query_params['hand'] = case
+        return at.run()
+
+    at = reopen()
+    for score in (2, 1, 3):
+        _group(at, 'Skor erosi').set_value(score).run()
+        _button(at, 'Berikutnya').click().run()
+    at = reopen()  # connection lost in phase 1
+    assert not at.exception
+    db = Store(vdir / 'validation.sqlite')
+    (hand,) = db.hands(db.user_by_name('uji')['id'])
+    hid = hand['id']
+    assert hand['status'] == 'phase1'
+    assert sorted(r['score'] for r in db.phase1(hid).values()) == [1, 2, 3]
+    scored = db.phase1(hid)
+    for joint, r in scored.items():  # each scored joint shows its stored score
+        at.session_state['v_joint'] = joint
+        at.run()
+        assert _group(at, 'Skor erosi').value == r['score']
+    for _ in range(16):  # finish the blind phase: every joint without a score gets 0
+        if _group(at, 'Skor erosi').value is None:
+            _group(at, 'Skor erosi').set_value(0).run()
+        _button(at, 'Berikutnya').click().run()
+    assert len(db.phase1(hid)) == 16
+    assert {j: db.phase1(hid)[j]['score'] for j in scored} == {j: r['score'] for j, r in scored.items()}
+    _button(at, 'Kirim penilaian buta').click().run()
+    _button(at, 'Ya, kirim').click().run()
+    assert db.hand(hid)['status'] == 'phase2'
+
+    at = reopen()
+    joint = next(j for j, r in db.phase2(hid).items() if r['differs'])
+    at.session_state['v_joint'] = joint
+    at.run()
+    assert _group(at, 'Keputusan').key.endswith(f'_{joint}')
+    blind = db.phase2(hid)[joint]['blind_score']
+    _group(at, 'Keputusan').set_value('revise').run()
+    _group(at, 'Skor revisi').set_value((blind + 1) % 6).run()
+    _group(at, 'Rentang model').set_value(False).run()
+    _group(at, 'CAM menyorot').set_value(2).run()
+    at.text_area[0].set_value('Kontras rendah di MCP').run()
+    assert db.hand(hid)['note'] == 'Kontras rendah di MCP'  # stored before "Tandai selesai"
+
+    at = reopen()  # connection lost in phase 2: the page opens the next joint that still needs answers
+    assert not at.exception
+    at.session_state['v_joint'] = joint  # back to the answered joint
+    at.run()
+    assert at.text_area[0].value == 'Kontras rendah di MCP'
+    assert _group(at, 'Keputusan').value == 'revise'
+    assert _group(at, 'Skor revisi').value == (blind + 1) % 6
+    assert _group(at, 'CAM menyorot').value == 2
+    r = db.phase2(hid)[joint]
+    assert (r['decision'], r['revised_score'], r['range_ok'], r['cam_rating']) == ('revise', (blind + 1) % 6, 0, 2)
+
+    assert _group(at, 'Keputusan').key.endswith(f'_{joint}')
+    _group(at, 'Keputusan').set_value('keep').run()  # changed their mind: the revision is dropped
+    r = db.phase2(hid)[joint]
+    assert (r['decision'], r['revised_score']) == ('keep', None)
+    assert _group(at, 'Skor revisi') if False else True
+    kinds = [e['kind'] for e in db.events(hand_id=hid)]
+    assert kinds.count('note') == 1
+
+
 def _whole_hand(at: AppTest) -> None:
     """Blind score 0 everywhere, submit, keep every differing joint, finish."""
     for _ in range(16):

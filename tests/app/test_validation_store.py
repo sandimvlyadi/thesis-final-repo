@@ -196,3 +196,35 @@ def test_has_event_per_kind_and_phase(tmp_path):
     db.log(u, 'tour_end', None, 1)
     assert db.has_event(u, 'tour_end', 1) and db.has_event(u, 'tour_end')
     assert not db.has_event(u, 'tour_end', 2)
+
+
+def test_note_is_stored_before_finish(store, hand):
+    _, hid = hand
+    with pytest.raises(StoreError, match='phase1'):
+        store.set_note(hid, 'terlalu awal')  # no note in phase 1
+    _score_all(store, hid)
+    store.submit_phase1(hid, JOINTS, SNAPS)
+    store.set_note(hid, '  kontras rendah  ')
+    assert store.hand(hid)['note'] == 'kontras rendah'
+    store.set_note(hid, 'kontras rendah')  # unchanged: no new event
+    store.set_note(hid, '   ')  # blank clears it
+    assert store.hand(hid)['note'] is None
+    store.set_note(hid, 'tulang tumpang tindih')
+    notes = [e for e in store.events(hand_id=hid) if e['kind'] == 'note']
+    assert [e['payload'] for e in notes] == [{'chars': 14}, {'chars': 0}, {'chars': 21}]  # length only, no text
+    store.set_phase2(hid, 'B', 'keep', range_ok=True, cam_rating=3)
+    store.finish_hand(hid)  # without a note: the stored one is kept
+    assert store.hand(hid)['note'] == 'tulang tumpang tindih'
+    assert store.events(hand_id=hid)[-1]['payload'] == {'note': True}
+    with pytest.raises(StoreError, match='done'):
+        store.set_note(hid, 'setelah selesai')
+
+
+def test_finish_with_a_note_replaces_the_stored_one(store, hand):
+    _, hid = hand
+    _score_all(store, hid)
+    store.submit_phase1(hid, JOINTS, SNAPS)
+    store.set_note(hid, 'lama')
+    store.set_phase2(hid, 'B', 'keep', range_ok=True, cam_rating=3)
+    store.finish_hand(hid, note='baru')
+    assert store.hand(hid)['note'] == 'baru'
