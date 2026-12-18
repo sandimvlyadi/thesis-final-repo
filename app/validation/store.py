@@ -594,7 +594,21 @@ class Store:
         """Joints that still block ``finish_hand``."""
         return [r['joint'] for r in self._rows(INCOMPLETE_SQL, (hand_id,))]
 
+    def set_note(self, hand_id: int, note: str | None, session: str | None = None) -> None:
+        """Store the hand's free note while phase 2 is open, so that it survives a lost connection. Blank = no note.
+        The event records only the note's length."""
+        note = (note or '').strip() or None
+        with self._tx() as db:
+            h = self._hand_for(db, hand_id, 'phase2')
+            if note == h['note']:
+                return
+            now = self.clock()
+            db.execute('UPDATE hand_assessments SET note = ? WHERE id = ?', (note, hand_id))
+            payload = {'chars': len(note or '')}
+            self._event(db, h['user_id'], 'note', hand_id, 2, payload=payload, session=session, now=now)
+
     def finish_hand(self, hand_id: int, note: str | None = None, session: str | None = None) -> None:
+        """Lock the hand. ``note`` replaces the stored note when given; without it the stored note is kept."""
         with self._tx() as db:
             h = self._hand_for(db, hand_id, 'phase2')
             open_ = [r['joint'] for r in db.execute(INCOMPLETE_SQL, (hand_id,))]
@@ -602,10 +616,11 @@ class Store:
                 raise StoreError(f'joints that differ from the model and lack an answer: {", ".join(open_)}')
             now = self.clock()
             db.execute(
-                "UPDATE hand_assessments SET status = 'done', finished_at = ?, note = ? WHERE id = ?",
-                (now, note, hand_id),
+                "UPDATE hand_assessments SET status = 'done', finished_at = ?, note = COALESCE(?, note) WHERE id = ?",
+                (now, (note or '').strip() or None, hand_id),
             )
-            self._event(db, h['user_id'], 'finish', hand_id, 2, payload={'note': bool(note)}, session=session, now=now)
+            kept = db.execute('SELECT note FROM hand_assessments WHERE id = ?', (hand_id,)).fetchone()['note']
+            self._event(db, h['user_id'], 'finish', hand_id, 2, payload={'note': bool(kept)}, session=session, now=now)
 
     # ------------------------------------------------------------------ events
 

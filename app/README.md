@@ -124,6 +124,9 @@ copies the model's outputs for the hand into the database. Phase 2 shows the mod
 conformal range) or yellow frames, the grade, the probabilities, the range and a switchable 7 × 7 CAM for the
 model's grade. For every joint whose blind score differs from the model, the expert keeps or revises the score and
 judges the range and the CAM; other joints may be reviewed the same way. Dataset labels are never shown or stored.
+Every answer is stored the moment it is given (a score or a phase-2 choice on its click, the free note of the hand when
+its field is left), so after a lost connection, a reload or a new login the expert reopens the hand where it was.
+Phase-2 answers, the note included, can be changed until the hand is marked finished.
 
 Before the first study hand every expert scores a practice hand through both phases: one hand of the validation
 split, chosen with a fixed seed among hands whose grades include 0, 1, 2 and at least one of 3–5. It is stored

@@ -362,6 +362,11 @@ def _range_text(lo: int, hi: int) -> str:
     return str(lo) if lo == hi else f'{lo}–{hi}'
 
 
+def _save_note(hid: int) -> None:
+    """Store the free note as soon as the field is left, not only at "Tandai selesai"."""
+    DB.set_note(hid, st.session_state.get(f'v_note_{hid}'), session=SID)
+
+
 @st.dialog(T.FINISH_TITLE)
 def _confirm_finish(hid: int) -> None:
     st.write(T.FINISH_TEXT)
@@ -518,7 +523,10 @@ def phase2(hid: int, row: web.HandRow) -> None:
     n_ok = n_diff - len(todo)
     with st.container(key='tour_submit'):
         st.progress(n_ok / n_diff if n_diff else 1.0, text=T.PROGRESS2.format(n=n_ok, total=n_diff))
-        st.text_area(T.NOTE, key=f'v_note_{hid}', height=80)
+        kn = f'v_note_{hid}'
+        if kn not in st.session_state:  # after a lost connection or a reload, the stored note comes back
+            st.session_state[kn] = DB.hand(hid)['note'] or ''
+        st.text_area(T.NOTE, key=kn, height=80, on_change=_save_note, args=(hid,))
         finish = st.button(
             T.FINISH, type='primary', icon=':material/task_alt:', disabled=bool(todo), help=T.FINISH_HELP
         )
