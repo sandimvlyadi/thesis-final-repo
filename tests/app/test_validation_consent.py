@@ -6,6 +6,8 @@ import re
 
 import pytest
 
+pytest.importorskip('streamlit')  # the app extra; CI runs without it
+
 from validation import web
 
 
