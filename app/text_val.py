@@ -128,6 +128,10 @@ TO_DEMO = 'Profesi saya boleh ditampilkan ke akun demo (pembimbing dan penguji).
 AGREE = 'Saya sudah membaca keterangan di atas dan bersedia ikut serta.'
 CONSENT_SAVE = 'Setuju dan lanjut'
 CONSENT_FIRST = 'Isi persetujuan dan profil dulu di halaman Persetujuan.'
+CONSENT_NO_CONTACT = (
+    'Teks persetujuan belum bisa ditampilkan: kontak peneliti belum diatur di server (THESIS_APP_CONTACT). '
+    'Hubungi peneliti.'
+)
 CONSENT_MISSING = 'Lengkapi profesi dan keterbiasaan dengan SvdH, lalu centang persetujuan.'
 
 # joints: dataset code -> name, in the order they are scored (fingers distal to proximal, then the wrist)
