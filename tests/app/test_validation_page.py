@@ -265,6 +265,35 @@ def test_expert_needs_consent_then_the_practice_hand(vdir, monkeypatch):
     assert any('Prioritas 1' in m.value for m in at.markdown if m.value.startswith('### '))
 
 
+@needs_files
+def test_consent_page_needs_the_contact_then_stores_the_version(vdir, monkeypatch):
+    monkeypatch.delenv('THESIS_APP_DEV_USER')
+    monkeypatch.delenv('THESIS_APP_CONTACT', raising=False)
+    st.cache_resource.clear()
+    db = Store(vdir / 'validation.sqlite')
+    uid = db.create_user('ahli', 'Ahli', '!', 'expert')
+    monkeypatch.setattr(web, 'current_user', lambda s, st_: st_.user(uid))
+
+    at = _page('consent.py').run()  # no contact on the server: no text, no form
+    assert not at.exception
+    assert at.error[0].value.startswith('Teks persetujuan belum bisa ditampilkan')
+    assert not at.checkbox and not at.button
+
+    monkeypatch.setenv('THESIS_APP_CONTACT', 'peneliti@example.org · 0800')
+    st.cache_resource.clear()
+    at = _page('consent.py').run()
+    assert not at.exception and not at.error
+    text = ' '.join(m.value for m in at.markdown)
+    assert 'peneliti@example.org · 0800' in text and '{kontak}' not in text
+    at.selectbox[0].set_value('radiolog')
+    at.number_input[0].set_value(10)
+    at.get('button_group')[0].set_value(4)
+    at.checkbox[1].check()
+    at.button[0].click().run()
+    assert not at.exception
+    assert db.profile(uid)['consent_version'] == 'v1'
+
+
 def _page(name: str) -> AppTest:
     return AppTest.from_file(str(REPO / 'app' / 'views' / name), default_timeout=180)
 

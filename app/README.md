@@ -238,6 +238,7 @@ included) uses both files:
 ```bash
 SVDH_HOME=/home/<user>/svdh
 COMPOSE_FILE=compose.yaml:deploy/compose.workstation.yaml
+THESIS_APP_CONTACT="<email> · <phone>"   # the consent text's contact; not in git, the repository is public
 ```
 
 ```bash
@@ -269,6 +270,7 @@ It reads the same data and run folders as the pipeline (profile `local`, see `.e
 | `THESIS_APP_VALIDATION_DIR` | study files of the expert validation | `<runs root>/validation` |
 | `THESIS_APP_DEV_USER` | local trial superadmin, no login (local work only) | not set |
 | `THESIS_APP_COOKIE_SECURE` | send the session cookie only over HTTPS (set to `1` behind HTTPS) | not set |
+| `THESIS_APP_CONTACT` | researcher contact put in the consent text in place of `{kontak}`; kept out of git (the repository is public). Without it the consent page shows an error instead of the text | not set |
 
 A run is offered when it has `config.yaml` and at least one `s<seed>/calibration.json`. A run without checkpoints
 that recalibrated another run's logits (`results.json` → `source_logits.dir`) uses that run's checkpoints and

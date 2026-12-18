@@ -21,7 +21,8 @@ from validation.priority import verify
 from validation.store import Store
 
 PROTOCOL_VERSION = '0.1'
-CONSENT_VERSION = 'draf-0'  # text in app/consent/<version>.md; a new text gets a new version
+CONSENT_VERSION = 'v1'  # text in app/consent/<version>.md; a new text gets a new version
+CONTACT_MARK = '{kontak}'  # filled from THESIS_APP_CONTACT, so that the contact stays out of the (public) repository
 MODEL_RUN = '261210212642_done_rtx_final'  # protocol: experts see rtx_final, seed 42; experts cannot change it
 MODEL_SEED = 42
 SPLIT = 'test'
@@ -140,8 +141,19 @@ def current_user(s: Settings, st_: Store | None) -> dict | None:
     return auth.session_user(st_, session_token())
 
 
-def consent_text(version: str = CONSENT_VERSION) -> str:
-    return (REPO / 'app' / 'consent' / f'{version}.md').read_text(encoding='utf-8')
+class ConsentError(RuntimeError):
+    """The consent text cannot be shown as it would be agreed to (its contact is not set)."""
+
+
+def consent_text(contact: str | None, version: str = CONSENT_VERSION) -> str:
+    """The consent text of ``version`` with the researcher contact filled in. Refuses to give a text whose contact
+    is missing, so that no expert agrees to a text without it."""
+    text = (REPO / 'app' / 'consent' / f'{version}.md').read_text(encoding='utf-8')
+    if CONTACT_MARK not in text:
+        return text
+    if not (contact or '').strip():
+        raise ConsentError('THESIS_APP_CONTACT is not set')
+    return text.replace(CONTACT_MARK, contact.strip())
 
 
 DEMO_DIR = Path(tempfile.gettempdir()) / 'svdh-demo'

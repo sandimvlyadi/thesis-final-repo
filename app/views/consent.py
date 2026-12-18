@@ -15,8 +15,13 @@ if USER is None or USER['id'] is None:
     st.stop()
 
 st.title(T.CONSENT_TITLE)
+try:
+    text = web.consent_text(S.contact)
+except web.ConsentError:
+    st.error(T.CONSENT_NO_CONTACT, icon=':material/error:')
+    st.stop()
 with st.container(border=True, height=420):
-    st.markdown(web.consent_text())
+    st.markdown(text)
 
 st.subheader(T.PROFILE_TITLE)
 with st.form('v_consent', width=560):

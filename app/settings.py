@@ -20,6 +20,7 @@ class Settings:
     validation_dir: Path  # THESIS_APP_VALIDATION_DIR: priority list, model outputs and database (not in git)
     dev_user: str | None  # THESIS_APP_DEV_USER: local trial account used without login (never set on the server)
     cookie_secure: bool  # THESIS_APP_COOKIE_SECURE=1: login cookie only over HTTPS (set on the server)
+    contact: str | None = None  # THESIS_APP_CONTACT: researcher contact for the consent text (not in git)
 
 
 class SettingsError(ValueError):
@@ -42,4 +43,5 @@ def load_settings() -> Settings:
         validation_dir=expand_path(os.environ.get('THESIS_APP_VALIDATION_DIR') or str(runs_root / 'validation')),
         dev_user=os.environ.get('THESIS_APP_DEV_USER') or None,
         cookie_secure=secure,
+        contact=(os.environ.get('THESIS_APP_CONTACT') or '').strip() or None,
     )
