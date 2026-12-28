@@ -286,9 +286,13 @@ def to_zip(files: dict[str, bytes]) -> bytes:
 
 
 def read_zip(path: str | Path) -> dict[str, bytes]:
-    """The files of an export, after checking every hash against the manifest."""
-    with zipfile.ZipFile(path) as z:
-        files = {n: z.read(n) for n in z.namelist()}
+    """The files of an export (the zip, or a folder it was unpacked into), after checking every hash against the
+    manifest."""
+    if Path(path).is_dir():
+        files = {f.name: f.read_bytes() for f in sorted(Path(path).iterdir()) if f.is_file()}
+    else:
+        with zipfile.ZipFile(path) as z:
+            files = {n: z.read(n) for n in z.namelist()}
     manifest = json.loads(files['manifest.json'])
     if manifest.get('format') != FORMAT:
         raise ValueError(f'{path}: format {manifest.get("format")!r}, expected {FORMAT!r}')

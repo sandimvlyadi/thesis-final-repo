@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Analyse an export of the expert validation (see app/validation/analysis.py) and write the report.
 
-    uv run --extra app python scripts/analyze_validation.py EXPORT.zip [--out DIR] [--margin 0.10]
-        [--n-boot 2000] [--seed 20261212]
+    uv run --extra app python scripts/analyze_validation.py EXPORT(.zip or unpacked folder) [--out DIR]
+        [--margin 0.10] [--n-boot 2000] [--seed 20261212]
 
 Dataset labels of the test split are read from the dataset and joined here; the export never holds them. Writes
-laporan.md (Indonesian), hasil.json, konsensus.csv and per_ahli.csv to DIR (default: next to the zip, without .zip).
+laporan.md (Indonesian), hasil.json, konsensus.csv, per_ahli.csv and per_sendi.csv to DIR (default: next to the
+export, named after the zip without .zip, or after the folder with _analisis).
 """
 
 from __future__ import annotations
@@ -43,7 +44,10 @@ def main(argv: list[str]) -> int:
     ap.add_argument('--n-boot', type=int, default=analysis.N_BOOT)
     ap.add_argument('--seed', type=int, default=analysis.SEED)
     args = ap.parse_args(argv)
-    out = args.out or args.export.with_suffix('')
+    default = (
+        args.export.with_name(args.export.name + '_analisis') if args.export.is_dir() else args.export.with_suffix('')
+    )
+    out = args.out or default
     analyze_zip(args.export, out, test_labels(), args.margin, args.n_boot, args.seed)
     print(out / 'laporan.md')
     return 0

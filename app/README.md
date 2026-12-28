@@ -179,11 +179,12 @@ priority tiers, counts and the SHA-256 of every file. Only expert accounts and s
 
 ```bash
 uv run --extra app python scripts/export_validation.py [DB] [--out FILE.zip]
-uv run --extra app python scripts/analyze_validation.py FILE.zip [--out DIR] [--margin 0.10] [--n-boot 2000]
+uv run --extra app python scripts/analyze_validation.py FILE.zip|FOLDER [--out DIR] [--margin 0.10] [--n-boot 2000]
 ```
 
 `analyze_validation.py` joins the dataset labels of the test split and writes `laporan.md` (Indonesian),
-`hasil.json`, `konsensus.csv` and `per_ahli.csv`. It follows the protocol's analysis plan
+`hasil.json`, `konsensus.csv`, `per_ahli.csv` and `per_sendi.csv` (one row per expert and joint). An unpacked
+export folder works like the zip; the hashes are checked either way. It follows the protocol's analysis plan
 (`validation/analysis.py`):
 
 - Blind scores count once phase 1 is submitted; phase-2 answers only from finished hands. Grades 3–5 are merged
@@ -197,6 +198,9 @@ uv run --extra app python scripts/analyze_validation.py FILE.zip [--out DIR] [--
   joint graded by two or more experts, any tier, is always reported.
 - Secondary analyses (label vs consensus, coverage, triage, revisions, CAM, time) are reported apart for Priority 1
   and for the other hands.
+- Single reader (added 2026-12-29, after the data; descriptive, RUNBOOK section 13): each expert against the
+  dataset label and the model on Priority 1, D = QWK(model, expert) − QWK(label, expert) with a joint bootstrap CI,
+  no margin.
 
 ### Simulated data
 

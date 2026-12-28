@@ -9,6 +9,7 @@ import math
 import zipfile
 
 import numpy as np
+import pandas as pd
 import pytest
 from sklearn.metrics import cohen_kappa_score
 
@@ -145,6 +146,14 @@ def test_zip_round_trip_and_tampering(penuh, tmp_path):
     path.write_bytes(export.to_zip(files))
     assert export.to_zip(files) == path.read_bytes()  # same export, same bytes
     assert export.read_zip(path) == files
+    folder = tmp_path / 'unpacked'  # an export unpacked by hand reads the same, hashes checked
+    folder.mkdir()
+    for n, data in files.items():
+        (folder / n).write_bytes(data)
+    assert export.read_zip(folder) == files
+    (folder / 'phase2.csv').write_bytes(files['phase2.csv'] + b'x')
+    with pytest.raises(ValueError, match='phase2.csv'):
+        export.read_zip(folder)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, 'w') as z:
         for n, data in files.items():
@@ -174,6 +183,59 @@ def test_analysis_of_the_full_scenario(penuh, tmp_path):
     text = (tmp_path / 'out' / 'laporan.md').read_text()
     assert text.count('DATA SIMULASI') == 1 and 'Analisis utama: Prioritas 1' in text
     json.loads((tmp_path / 'out' / 'hasil.json').read_text())
+
+
+def _only(d: analysis.Data, expert: str) -> analysis.Data:
+    keep = lambda t: t[t['expert'] == expert].reset_index(drop=True)
+    return analysis.Data(d.manifest, keep(d.experts), keep(d.hands), keep(d.phase1), keep(d.phase2),
+                         keep(d.timing_hands), keep(d.timing_joints))  # fmt: skip
+
+
+def test_single_reader_against_label_and_model(penuh, tmp_path):
+    _, files, labels = penuh
+    d = _only(analysis.load(files, labels), 'A01')
+    res = analysis.analyze(d, n_boot=50)
+    assert res['primary']['status'] == 'not_enough_experts'
+    s = res['single_reader']
+    assert s['status'] == 'ok' and list(s['experts']) == ['A01']
+    b = s['experts']['A01']
+    p1 = d.phase1[(d.phase1['tier'] == 'P1') & (d.phase1['ungradable'] != 1)]
+    assert (b['n_joints'], b['n_hands'], b['n_patients']) == (len(p1), 2, 1)
+    e, lab, m = (analysis.to_scale(p1[c].astype(int).to_numpy(), 'merged') for c in ('score', 'label', 'model_grade'))
+    assert b['merged']['qwk_label_expert'] == pytest.approx(cohen_kappa_score(lab, e, weights='quadratic'))
+    assert b['merged']['qwk_model_expert'] == pytest.approx(cohen_kappa_score(m, e, weights='quadratic'))
+    assert b['merged']['diff'] == pytest.approx(b['merged']['qwk_model_expert'] - b['merged']['qwk_label_expert'])
+    for scale in ('merged', 'raw'):
+        lo, hi = b[scale]['ci']['diff']
+        assert lo <= b[scale]['diff'] <= hi
+    assert sum(b['expert_vs_label'].values()) == len(p1) and len(b['per_hand']) == 2
+    jt = res['joint_table']
+    assert len(jt) == len(d.phase1)  # every tier
+    jt = jt[jt['tier'] == 'P1']
+    assert len(jt) == 12 and set(jt['side']) == {'L', 'R'} and jt['active_s_phase1'].notna().all()
+    revised = jt['decision'] == 'revise'
+    assert (jt.loc[revised, 'final_score'] == jt.loc[revised, 'revised_score']).all()
+    assert jt.loc[~revised, 'final_score'].fillna(-1).eq(jt.loc[~revised, 'score'].fillna(-1)).all()  # NaN: ungradable
+    report.write(res, tmp_path / 'out')
+    text = (tmp_path / 'out' / 'laporan.md').read_text()
+    assert 'Analisis satu pembaca' in text and f'### A01: {len(p1)} sendi, 2 tangan, 1 pasien' in text
+    assert (tmp_path / 'out' / 'per_sendi.csv').read_text().startswith('expert,case,patient,side,')
+
+
+def test_single_reader_counts_grades_outside_the_dataset():
+    d = analysis.Data(
+        manifest={},
+        experts=None, hands=None, phase2=None, timing_hands=None, timing_joints=None,
+        phase1=pd.DataFrame({
+            'expert': 'A01', 'case': ['C_L'] * 4, 'patient': 'P', 'tier': 'P1', 'hand_status': 'done',
+            'joint': list('ABCD'), 'score': [4, 4, 0, 2], 'ungradable': 0, 'label': [3, 5, 0, 1],
+            'model_grade': [3, 3, 0, 1],
+        }),
+    )  # fmt: skip
+    b = analysis.single_reader(d, n_boot=0, seed=0)['experts']['A01']
+    assert b['grades_not_in_dataset'] == {'4': 2}
+    assert b['expert_vs_label'] == {'higher': 2, 'lower': 1, 'same': 1}
+    assert b['mae']['label_expert'] == pytest.approx(0.75) and b['merged']['ci'] == {}
 
 
 def test_without_priority_one_the_primary_analysis_is_not_computed(tmp_path):

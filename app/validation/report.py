@@ -130,6 +130,61 @@ def exploratory_md(x: dict) -> list[str]:
     ]
 
 
+def single_reader_md(s: dict) -> list[str]:
+    out = ['## Analisis satu pembaca terhadap label dataset (deskriptif)', '']
+    if s['status'] != 'ok':
+        return [*out, 'Belum ada sendi Prioritas 1 yang terkunci dengan label dataset.', '']
+    out += [
+        'Ditambahkan 2026-12-29 setelah data terkumpul (RUNBOOK bagian 13), jadi bersifat deskriptif, bukan uji. '
+        'Tiap ahli dibandingkan dengan label dataset (konsensus ≥ 2 pembaca, diverifikasi radiolog) dan dengan model '
+        'pada sendi Prioritas 1. D = QWK model–ahli − QWK label–ahli. Bootstrap per sendi; sendi satu pasien tidak '
+        'saling bebas, jadi IK cenderung terlalu sempit. Tanpa margin: tidak ada klaim kesetaraan.',
+        '',
+        f'Acuan: radiolog independen terhadap konsensus di paper benchmark (RAM-H1200, App. C.8), QWK '
+        f'{num(s["ref_reader_qwk_raw"])} pada lima grade, 4.272 sendi test.',
+        '',
+    ]
+    names = {'qwk_model_label': 'QWK model–label', 'qwk_label_expert': 'QWK label–ahli',
+             'qwk_model_expert': 'QWK model–ahli', 'diff': 'D = model–ahli − label–ahli'}  # fmt: skip
+    pairs = {'model_label': 'Model–label', 'label_expert': 'Label–ahli', 'model_expert': 'Model–ahli'}
+    for x, b in s['experts'].items():
+
+        def cell(scale: str, key: str, b=b) -> str:
+            return f'{num(b[scale][key])} {interval(b[scale]["ci"].get(key))}'
+
+        extra = b['grades_not_in_dataset']
+        means = (
+            f'Rata-rata grade: ahli {num(b["mean"]["expert"], 2)}, label {num(b["mean"]["label"], 2)}, model '
+            f'{num(b["mean"]["model"], 2)}. Ahli lebih tinggi dari label di {b["expert_vs_label"]["higher"]} sendi, '
+            f'lebih rendah di {b["expert_vs_label"]["lower"]}, sama di {b["expert_vs_label"]["same"]}.'
+        )
+        if extra:
+            means += (
+                ' Grade ahli yang tidak ada di label dataset maupun kelas model: '
+                + ', '.join(f'grade {g} ({n} sendi)' for g, n in extra.items())
+                + '.'
+            )
+        out += [
+            f'### {x}: {b["n_joints"]} sendi, {b["n_hands"]} tangan, {b["n_patients"]} pasien',
+            '',
+            table(['Statistik', 'Grade 3–5 digabung [IK 95%]', 'Lima grade [IK 95%]'],
+                  [[names[k], cell('merged', k), cell('raw', k)] for k in names]),
+            '',
+            table(['Pasangan', 'MAE (grade)', 'Sesuai persis'],
+                  [[v, num(b['mae'][k]), pct(b['exact'][k])] for k, v in pairs.items()]),
+            '',
+            means,
+            '',
+            table(['Tangan', 'QWK model–label', 'QWK label–ahli', 'QWK model–ahli', 'D'],
+                  [[c, num(t['qwk_model_label']), num(t['qwk_label_expert']), num(t['qwk_model_expert']),
+                    num(t['diff'])] for c, t in b['per_hand'].items()]),
+            '',
+            'Per tangan: grade 3–5 digabung, tanpa IK.',
+            '',
+        ]  # fmt: skip
+    return out
+
+
 def _two(rows: list[tuple[str, callable]], sec: dict) -> str:
     groups = list(GROUP_NAMES)
     return table(['', *GROUP_NAMES.values()], [[name, *(f(sec[g]) for g in groups)] for name, f in rows])
@@ -251,6 +306,8 @@ def report_md(res: dict, title: str = 'Laporan analisis validasi ahli') -> str:
     ]
     out += primary_md(res['primary'])
     out += exploratory_md(res['exploratory'])
+    if 'single_reader' in res:
+        out += single_reader_md(res['single_reader'])
     out += secondary_md(res['secondary'])
     out += per_expert_md(res['per_expert'])
     return '\n'.join(out)
@@ -348,7 +405,7 @@ def compare_md(results: dict[str, dict], notes: dict[str, str] | None = None) ->
 
 
 def write(res: dict, out_dir, title: str = 'Laporan analisis validasi ahli') -> None:
-    """``laporan.md``, ``hasil.json``, ``konsensus.csv`` and ``per_ahli.csv`` in ``out_dir``."""
+    """``laporan.md``, ``hasil.json``, ``konsensus.csv``, ``per_ahli.csv`` and ``per_sendi.csv`` in ``out_dir``."""
     import json
     from pathlib import Path
 
@@ -362,3 +419,5 @@ def write(res: dict, out_dir, title: str = 'Laporan analisis validasi ahli') -> 
     (out / 'hasil.json').write_text(json.dumps(jsonable(res), indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
     res['consensus_table'].to_csv(out / 'konsensus.csv', index=False)
     pd.DataFrame(res['per_expert']).to_csv(out / 'per_ahli.csv', index=False)
+    if 'joint_table' in res:
+        res['joint_table'].to_csv(out / 'per_sendi.csv', index=False)
