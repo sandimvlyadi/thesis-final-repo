@@ -19,6 +19,8 @@ Rules (protocol, plus the choices agreed on 2026-12-12):
 - Exploratory: the same statistics over every joint that two or more experts graded, whatever its tier. Used when
   Priority 1 is incomplete, and reported as exploratory.
 - Secondary analyses 1-6 are reported apart for P1 and for the other hands (P2 and other).
+- Single reader (added 2026-12-29, after the data was in; RUNBOOK section 13): each expert against the dataset label
+  and the model on P1 joints, D = QWK(model, expert) - QWK(label, expert), joint bootstrap, descriptive only.
 
 Dataset labels enter only here, from the dataset files; the export never holds them.
 """
@@ -344,6 +346,86 @@ def exploratory(d: Data, n_boot: int, seed: int, margin: float) -> dict:
     }
 
 
+# QWK of the independent radiologist against the benchmark consensus, whole BE test split (4,272 joints), five
+# grades (RAM-H1200, App. C.8, Table 10): a reference for one reader against the label, not a target.
+REF_READER_QWK = 0.7334
+# Grades of the dataset labels and of the model's classes (SvdH erosion without grade 4).
+DATASET_GRADES = (0, 1, 2, 3, 5)
+
+
+def _triangle(e, lab, m, k: int, w=None) -> dict:
+    me, le = qwk(m, e, k, w), qwk(lab, e, k, w)
+    return {'qwk_model_label': qwk(m, lab, k, w), 'qwk_label_expert': le, 'qwk_model_expert': me, 'diff': me - le}
+
+
+def single_reader(d: Data, n_boot: int, seed: int, tiers: tuple[str, ...] = ('P1',)) -> dict:
+    """Each expert as one independent reader, against the dataset label and the model (descriptive).
+
+    Added on 2026-12-29, after the data of the only expert was in (RUNBOOK section 13). With one expert there is no
+    inter-expert variation, so the dataset label (a consensus of at least two readers, verified by a radiologist)
+    takes the place of the second reader: D = QWK(model, expert) - QWK(label, expert). CIs resample joints. No
+    margin and no equivalence claim: a case study.
+    """
+    blind = locked(d)
+    g = blind[blind['tier'].isin(tiers) & (blind['ungradable'] != 1) & blind['score'].notna() & blind['label'].notna()]
+    out = {'tiers': list(tiers), 'ref_reader_qwk_raw': REF_READER_QWK, 'experts': {}}
+    for x, h in g.groupby('expert', sort=True):
+        e, lab, m = (h[c].astype(int).to_numpy() for c in ('score', 'label', 'model_grade'))
+        blk = {
+            'n_joints': len(h), 'n_hands': int(h['case'].nunique()), 'n_patients': int(h['patient'].nunique()),
+            'mean': {'expert': float(e.mean()), 'label': float(lab.mean()), 'model': float(m.mean())},
+            'expert_vs_label': {'higher': int((e > lab).sum()), 'lower': int((e < lab).sum()),
+                                'same': int((e == lab).sum())},
+            'mae': {'model_label': float(np.abs(m - lab).mean()), 'label_expert': float(np.abs(lab - e).mean()),
+                    'model_expert': float(np.abs(m - e).mean())},
+            'exact': {'model_label': float(np.mean(m == lab)), 'label_expert': float(np.mean(lab == e)),
+                      'model_expert': float(np.mean(m == e))},
+            'grades_not_in_dataset': {str(v): int((e == v).sum()) for v in sorted(set(e) - set(DATASET_GRADES))},
+        }  # fmt: skip
+        for scale, k in SCALES.items():
+            es, ls, ms = to_scale(e, scale), to_scale(lab, scale), to_scale(m, scale)
+            point = _triangle(es, ls, ms, k)
+            draws = {key: [] for key in point}
+            rng = np.random.default_rng(seed)
+            for _ in range(n_boot):
+                w = np.bincount(rng.integers(0, len(e), len(e)), minlength=len(e)).astype(float)
+                for key, v in _triangle(es, ls, ms, k, w).items():
+                    draws[key].append(v)
+            blk[scale] = {**point, 'ci': {key: ci(v) for key, v in draws.items()} if n_boot else {}}
+        blk['per_hand'] = {
+            case: _triangle(*(to_scale(hh[c].astype(int).to_numpy(), 'merged') for c in ('score', 'label',
+                                                                                        'model_grade')), 4)
+            for case, hh in h.groupby('case', sort=True)
+        }  # fmt: skip
+        out['experts'][x] = blk
+    out['status'] = 'ok' if out['experts'] else 'no_joints'
+    return out
+
+
+def joint_table(d: Data) -> pd.DataFrame:
+    """One row per expert and joint past phase 1: blind score, label, model and range, the phase-2 answer (finished
+    hands) and the active time per phase at the main idle threshold."""
+    b = locked(d)
+    if b.empty:
+        return pd.DataFrame()
+    keys = ['expert', 'hand_id', 'joint']
+    b = b.merge(d.hands[['expert', 'hand_id', 'side']], on=['expert', 'hand_id'], how='left')
+    p2 = d.phase2[d.phase2['hand_status'] == 'done'][[*keys, 'decision', 'revised_score', 'range_ok', 'cam_rating']]
+    b = b.merge(p2.assign(phase2=True), on=keys, how='left')
+    tj = d.timing_joints[d.timing_joints['threshold_s'] == THRESHOLD]
+    for ph in (1, 2):
+        t = tj[tj['phase'] == ph][[*keys, 'active_s']].rename(columns={'active_s': f'active_s_phase{ph}'})
+        b = b.merge(t, on=keys, how='left')
+    graded = b['score'].notna()
+    b['in_range'] = ((b['range_lo'] <= b['score']) & (b['score'] <= b['range_hi'])).where(graded)
+    done = b['phase2'].eq(True)
+    b['final_score'] = b['revised_score'].where(b['decision'] == 'revise', b['score']).where(done)
+    cols = ['expert', 'case', 'patient', 'side', 'tier', 'hand_status', 'joint', 'score', 'ungradable', 'confidence',
+            'label', 'model_grade', 'range_lo', 'range_hi', 'flag', 'in_range', 'decision', 'revised_score',
+            'final_score', 'range_ok', 'cam_rating', 'active_s_phase1', 'active_s_phase2']  # fmt: skip
+    return b[cols].reset_index(drop=True)
+
+
 def consensus(d: Data) -> pd.DataFrame:
     """One row per joint past phase 1 with at least one gradable blind score."""
     blind = locked(d)
@@ -544,9 +626,11 @@ def analyze(d: Data, n_boot: int = N_BOOT, seed: int = SEED, margin: float = MAR
         'hands': {f'{t}/{s}': int(n) for (t, s), n in d.hands.groupby(['tier', 'status']).size().items()},
         'primary': primary(d, n_boot, seed, margin),
         'exploratory': exploratory(d, n_boot, seed, margin),
+        'single_reader': single_reader(d, n_boot, seed),
         'secondary': secondary,
         'per_expert': per_expert(d).to_dict('records'),
         'consensus_table': c,
+        'joint_table': joint_table(d),
     }
 
 

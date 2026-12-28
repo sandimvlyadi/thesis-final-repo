@@ -666,3 +666,74 @@ True share of grade 0 in the test split: 0.730.
 Appendix wording: the ordinal heads and the classic rebalancing methods are no better than softmax + logit
 adjustment on this data; the comparisons support the final recipe and do not reselect it. When citing the
 exploratory study (new-slr, RQ2), state the differences of setup listed in 12.1.
+
+## 13. Expert validation: the data is closed, single-reader analysis (decided 2026-12-29, after the data was seen)
+
+### 13.1 What was collected
+
+- Export: dashboard, 2026-12-28 16:25 UTC, `runs/validasi_ekspor_20261228_2325/` (unpacked; not in git, like all of
+  `runs/`). App commit `25aa0cd`, model `261210212642_done_rtx_final` seed 42 (weights `c14d1364…`), priority list
+  `cf375f4d…`, protocol 0.1. `phase1.csv` sha256 `3c30d6a5…`; every file matches its hash in `manifest.json`.
+- One expert, A01: radiologist, 10 years, familiarity with SvdH 1 of 5 ("never used it"), consent v1 on 2026-12-23.
+- The two Priority-1 hands (patient HMCRD_P0141, left and right) finished on 2026-12-28: 32 joints, none marked not
+  gradable, no free note. No Priority-2 hand and no other hand. The practice hand and the superadmin hand are left
+  out by the export, as designed.
+- **The data collection is closed with this export** (user, 2026-12-29): the expert has no time for more hands, and
+  no second expert can be found within the thesis time.
+
+### 13.2 Deviation from the protocol
+
+The protocol needs at least two experts on Priority 1 (and Priority 2 for the per-patient bootstrap). With one
+expert, the primary analysis (Krippendorff's alpha, inter-expert QWK, D against the 0.10 margin), the per-patient
+sensitivity analysis and the exploratory analysis cannot be computed; the report says so. The thesis states this as
+a deviation, and states that the analysis below was chosen after the data was seen.
+
+### 13.3 Analysis (descriptive, added after the data)
+
+- **Single reader against the label** (`analysis.single_reader`, report section "Analisis satu pembaca"): the
+  dataset label takes the place of the second reader. It is a consensus of at least two independent readers,
+  verified by a board-certified radiologist (RAM-H1200, Sec. 2). D = QWK(model, expert) - QWK(label, expert) on the
+  Priority-1 joints, merged scale (grades 3-5 as one) with five grades as sensitivity. Percentile bootstrap over
+  joints, 2,000 draws, seed 20261212. No margin and no equivalence claim. Reference, not a target: the independent
+  radiologist of the benchmark reaches QWK 0.7334 against the consensus (five grades, 4,272 test joints; App. C.8,
+  Table 10).
+- **Secondary analyses 1-6** as in the protocol; with one expert, the "consensus" is that expert's blind score.
+- **Per-joint table** `per_sendi.csv`: blind score, confidence, label, model grade and range, flag, phase-2 decision
+  and final score, range judgement, CAM rating, active time per phase (idle threshold 120 s).
+
+```bash
+uv run --extra app python scripts/analyze_validation.py runs/validasi_ekspor_20261228_2325
+# -> runs/validasi_ekspor_20261228_2325_analisis/{laporan.md,hasil.json,konsensus.csv,per_ahli.csv,per_sendi.csv}
+```
+
+### 13.4 Results (A01, 32 Priority-1 joints, 1 patient)
+
+| Pair | QWK merged [95% CI] | QWK five grades [95% CI] | MAE (grade) | Exact |
+|---|---|---|---:|---:|
+| Model - label | 0.696 [0.380, 0.869] | 0.815 [0.577, 0.913] | 0.656 | 53.1% |
+| Label - expert | 0.289 [0.114, 0.480] | 0.414 [0.164, 0.639] | 1.562 | 15.6% |
+| Model - expert | 0.176 [0.030, 0.356] | 0.332 [0.098, 0.549] | 1.781 | 18.8% |
+| D = model-expert - label-expert | -0.114 [-0.279, 0.049] | -0.082 [-0.237, 0.074] | | |
+
+- **Score level:** mean grade expert 2.50, label 1.12, model 1.09. The expert is higher than the label on 24 joints,
+  lower on 3, equal on 5, and gave grade 4 on 7 joints, a grade absent from the labels and the model's classes.
+  Grades >= 2: expert 24, label 11, model 6. Per hand the pattern is the same (left: D -0.084; right: -0.138).
+- **Conformal ranges:** contain the expert's score on 84.4% of the joints (merged; 68.8% five grades), the label on
+  100%. The expert judged the range not plausible on 6 joints, all scored 3-4 by the expert, above the range.
+- **Triage:** 4 blue joints (12.5%; 13.5% of phase-1 active time). On one (MCP-T, left) the expert gave 3 where
+  model and label gave 0.
+- **Revisions:** 26 joints differ from the model, 5 revised (19.2%), all toward the model.
+- **CAM:** median 4 of 5 (22 of 26 rated 4; one rated 1, CMC-T left).
+- **Time (120 s threshold):** per hand 5.1 min in phase 1 and 4.6 min in phase 2; per joint 9 s and 15 s (medians).
+
+### 13.5 Thesis wording
+
+- Frame: a feasibility study of the two-phase workflow plus a case study with one independent reader.
+- Allowed: the workflow works and its time is measured; in this case the model is not measurably further from the
+  expert than the dataset label is (CI of D contains 0); the expert rated the CAM as helpful (median 4); the
+  conformal ranges held 84% of the expert's scores.
+- Not allowed: the model is equivalent to experts (the lower CI end of D, -0.279, is below -0.10, and one reader is
+  not inter-expert variation); triage saves time in general; any result generalises to other readers or patients.
+- Limitations: one reader, one patient (joints not independent, so the CIs are too narrow), analysis chosen after
+  the data, a reader new to SvdH. The upward shift of the expert's scores is a finding about reader variability
+  (initial inter-annotator ICC of the benchmark: 0.568), not a failure of the study.
