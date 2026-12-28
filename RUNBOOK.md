@@ -674,8 +674,8 @@ exploratory study (new-slr, RQ2), state the differences of setup listed in 12.1.
 - Export: dashboard, 2026-12-28 16:25 UTC, `runs/validasi_ekspor_20261228_2325/` (unpacked; not in git, like all of
   `runs/`). App commit `25aa0cd`, model `261210212642_done_rtx_final` seed 42 (weights `c14d1364…`), priority list
   `cf375f4d…`, protocol 0.1. `phase1.csv` sha256 `3c30d6a5…`; every file matches its hash in `manifest.json`.
-- One expert, A01: radiologist, 10 years, familiarity with SvdH 1 of 5 ("never used it"), consent v1 on 2026-12-23.
-- The two Priority-1 hands (patient HMCRD_P0141, left and right) finished on 2026-12-28: 32 joints, none marked not
+- One expert, A01: radiologist, >= 10 years, familiarity with SvdH 1 of 5 ("never used it"), consent v1.
+- The two Priority-1 hands (patient HMCRD_P0141, left and right) finished: 32 joints, none marked not
   gradable, no free note. No Priority-2 hand and no other hand. The practice hand and the superadmin hand are left
   out by the export, as designed.
 - **The data collection is closed with this export** (user, 2026-12-29): the expert has no time for more hands, and
@@ -737,3 +737,6 @@ uv run --extra app python scripts/analyze_validation.py runs/validasi_ekspor_202
 - Limitations: one reader, one patient (joints not independent, so the CIs are too narrow), analysis chosen after
   the data, a reader new to SvdH. The upward shift of the expert's scores is a finding about reader variability
   (initial inter-annotator ICC of the benchmark: 0.568), not a failure of the study.
+- Privacy: with one expert the pseudonym protects only if A01 cannot be inferred. Keep the expert's name, position
+  and institution away from the validation results (an acknowledgement, if any, only with the expert's consent),
+  and keep exact dates of the expert's sessions out of the public repository and the thesis.
